@@ -53,3 +53,9 @@ body{background-color:#fff8fc;background-image:linear-gradient(#fff8fcdd,#fff8fc
 .mert-slap-emoji{font-size:30px;display:inline-block;transform-origin:bottom right}
 .mert-slap-fx.play .mert-slap-emoji{animation:slapSwing .55s ease both}
 .mert-slap-message{font-size:13px}
+
+/* BERFISTA shared couple controls */
+.shared-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px;background:linear-gradient(135deg,#fff0f6,#f3edff);border:1px solid #f0d9e6;border-radius:20px;box-shadow:var(--shadow)}
+.shared-button{min-height:122px;padding:14px 10px;border-radius:17px;background:#fff;color:#86516e;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;box-shadow:0 5px 16px #b879991c}
+.shared-button span{font-size:27px}.shared-button b{font-size:13px}.shared-button small{font-size:11px;color:#967d8b}.shared-button:active{transform:scale(.97)}
+.shared-panel>p{grid-column:1/-1;margin:0;font-size:10px;line-height:1.5}.invite-result{margin-top:12px;text-align:center;color:var(--muted);font-size:12px}.invite-code{margin:8px 0;padding:12px;border-radius:12px;background:#fff0f6;color:#985d7a;font-size:25px;font-weight:800;letter-spacing:3px}

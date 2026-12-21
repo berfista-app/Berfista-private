@@ -1,10 +1,4 @@
-// BERFISTA v10 service-worker cleanup. BERFISTA intentionally avoids offline shell caching
-// so the server-side password gate cannot be bypassed by a stale cached page.
+// BERFISTA v11: registered worker placeholder. Push delivery will be enabled in a later phase.
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
-self.addEventListener("activate", event => event.waitUntil((async () => {
-  const keys = await caches.keys();
-  await Promise.all(keys.map(key => caches.delete(key)));
-  await self.registration.unregister();
-  const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  for (const client of clients) client.navigate(client.url);
-})()));
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+self.addEventListener("notificationclick", event => { event.notification.close(); event.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(list => list.length ? list[0].focus() : self.clients.openWindow("/"))); });

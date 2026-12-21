@@ -1,0 +1,26 @@
+BERFISTA – BÜTÜNLEŞİK HAZIRLIK PAKETİ (v11)
+
+İÇERİK
+- src-index.js: Mert/Berfin ayrı hesap girişi, davet kodu, D1 ortak sayaç ve bildirim kayıt API'leri.
+- app.js/styles.css/index.html/manifest.webmanifest/sw.js: iki yeni ortak buton, ortak sayaç gösterimi, uygulama açıkken bildirim kontrolü ve profil sayfasında davet kodu alanı.
+- Var olan IndexedDB DB_NAME=berfista-db / records deposuna dokunulmaz; yedek geri yükleme veya temizleme yapılmaz.
+
+ÇOK ÖNEMLİ SINIRLAR
+- Bu sürüm bildirimleri D1'e kaydeder ve uygulama AÇIKKEN 12 saniyede bir kontrol ederek ekranda gösterir. Uygulama kapalıyken gerçek iPhone Web Push henüz etkin değildir. Bu nedenle kapalı uygulama bildirimi vaat edilmez.
+- Haber akışları, Denizli haberleri, canlı altın fiyatları, bilmeceler/tekerlemeler ve haftalık burç sayfası bu pakete henüz dahil değildir. Sonraki içerik aşamasında eklenecektir.
+- Eski tek parola ile mevcut oturumun devam etmesi garanti değildir. Mert ilk kez kullanıcı adı mert ve mevcut BERFISTA_PASSWORD ile giriş yapar. Berfin, Mert'in oluşturduğu davet koduyla kayıt olur; parola en az 10 karakter.
+
+CLOUDFLARE AYARLARI
+wrangler.json main=src-index.js, assets.directory='.', assets.binding='ASSETS', run_worker_first=true olmalı. D1 binding adı DB ve mevcut berfista-db olmalı. BERFISTA_PASSWORD ve SESSION_SECRET secret'larını değiştirmeyin.
+
+YÜKLEME
+1) Önce GitHub deposundaki mevcut dosyaların yedeğini alın.
+2) Bu ZIP içindeki dosyaların tamamını depo köküne yükleyip mevcut aynı adlı dosyaları güncelleyin. wrangler.json dosyasını bu ZIP değiştirmez.
+3) Cloudflare Worker'ı dağıtmadan önce tüm dosyaların kökte olduğuna ve DB / ASSETS bağlantılarının durduğuna bakın.
+4) İlk dağıtımdan sonra Mert hesabıyla giriş yapın. Profil > Hesap eşleştirme > Davet kodu oluştur. Berfin /__register?code=KOD adresinden kendi parolasını belirler.
+
+DAĞITIMDAN ÖNCE TEST
+- D1 bağlantısı DB; ASSETS bağlantısı ASSETS.
+- BERFISTA_PASSWORD ve SESSION_SECRET mevcut.
+- Statik dosyalar repo kökünde.
+- Mevcut IndexedDB verileri silinmez.

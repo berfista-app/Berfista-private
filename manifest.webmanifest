@@ -2,7 +2,7 @@
   "name": "Berfista - Berfin'in Küçük Dünyası",
   "short_name": "Berfista",
   "lang": "tr",
-  "start_url": "./?v=10",
+  "start_url": "./?v=11",
   "scope": "./",
   "display": "standalone",
   "background_color": "#fff0f6",

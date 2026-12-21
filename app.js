@@ -12,6 +12,44 @@ function esc(s=""){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt
 function photoHTML(src,emoji="🌷"){return `<div class="photo">${src?`<img src="${src}" alt="Profil fotoğrafı">`:emoji}</div>`}
 function tile(icon,title,sub,action){return `<button class="tile" data-action="${action}"><span class="emoji">${icon}</span><strong>${title}</strong><small>${sub}</small></button>`}
 function setTab(next){tab=next;document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===next));render()}
+
+// BERFISTA shared features: API-backed counters and in-app notifications.
+async function api(path, options={}) {
+  const response = await fetch(path, { credentials:"same-origin", cache:"no-store", ...options,
+    headers:{"Content-Type":"application/json", ...(options.headers||{})} });
+  const data = await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error(data.error || `İstek başarısız (${response.status})`);
+  return data;
+}
+const sharedLabels={firfir:"Fırfırımı istiyorum 💗",hasmetlim:"Haşmetlimi istiyorum 🥰"};
+async function refreshSharedPanel(){
+  const panel=document.querySelector('#sharedPanel'); if(!panel) return;
+  try {
+    const counts=await api('/api/counts');
+    for(const key of Object.keys(sharedLabels)){
+      const node=document.querySelector(`[data-count="${key}"]`);
+      if(node) node.textContent=String((counts.find(x=>x.button_key===key)||{}).count||0);
+    }
+  } catch(e){ const n=document.querySelector('#sharedStatus'); if(n)n.textContent='Ortak sayaçlar için bağlantıyı kontrol et.'; }
+}
+async function pollPartnerNotifications(){
+  try {
+    const items=await api('/api/notifications');
+    const seen=JSON.parse(localStorage.getItem('berfista_seen_notifications')||'[]');
+    const fresh=items.filter(x=>!seen.includes(x.id));
+    if(fresh.length){
+      fresh.slice(0,3).reverse().forEach(x=>toast(`💌 ${x.message}`));
+      const ids=[...items.map(x=>x.id),...seen].slice(0,150);
+      localStorage.setItem('berfista_seen_notifications',JSON.stringify(ids));
+    }
+  } catch(e) { /* oturum yoksa veya çevrimdışıysa sessiz kal */ }
+}
+async function createInviteCode(){
+  try { const result=await api('/api/invite',{method:'POST',body:'{}'});
+    const box=document.querySelector('#inviteResult'); if(box) box.innerHTML=`<b>Davet kodun:</b><div class="invite-code">${esc(result.code)}</div><small>48 saat geçerli. Berfin'e bu kodu gönder.</small>`;
+  } catch(e){toast(e.message||'Davet kodu oluşturulamadı.');}
+}
+
 async function render(){
  const view=$("#view");
  if(tab==="home"){
@@ -24,8 +62,15 @@ async function render(){
   <div class="mert-slap-fx" id="mertSlapFX" aria-live="polite"><span class="mert-slap-emoji">🖐️</span><strong class="mert-slap-message"></strong></div><p class="quick-love-note">Bu kısayollar çevrimdışı çalışır ve seçtiğin mesajı yalnızca bu telefonda kaydeder; Mert'e bildirim veya mesaj göndermez.</p>
   <div class="section-head"><h3>Bugünün küçük hedefleri</h3><span class="pill">my day</span></div><div class="grid">${tile("💧","Su takibim",`${water.count}/${water.goal} bardak`,`water`)}${tile("🌸","Ruh halim",mood[today()]||"Bugün nasıl hissediyorsun?","mood")}${tile("💗","Mert'e puanım","Bugünü değerlendir","love")}${tile("🌙","Uyku takibim","Uyku saatlerini kaydet","sleep")}${tile("🩷","Regl takvimim","Tarih ve tahmini sonraki dönem","period")}${tile("🌷","Kendime özel","Libido günlüğüm · 1–5 seviye","libido")}${tile("🐱","Evcil hayvanım","Kedini sev, besle ve oyun oyna","cat")}</div>
   <div class="section-head"><h3>Benim dünyam</h3><span class="pill">explore</span></div><div class="grid">${tile("🎬","Film & diziler","İzleme listem","watch")}${tile("📚","Kitaplarım","Okuma takibi","books")}${tile("📔","Günlüğüm","Anılarını sakla","journal")}${tile("🗓️","Takvimim","Özel günler ve notlar","calendar")}${tile("🧴","Bakım rutinim","Cilt & makyaj","care")}${tile("👗","Kombinlerim","Kıyafet arşivi","outfits")}</div>`;
+
+  view.insertAdjacentHTML('beforeend', `<div class="section-head"><div><h3>Birbirimize özel 💞</h3><p class="muted">Butonlara basınca diğer telefona uygulama içi bildirim gider.</p></div><span class="pill">Ortak</span></div><section class="shared-panel" id="sharedPanel"><button class="shared-button" data-action="sharedButton" data-key="firfir"><span>🎀</span><b>Fırfırımı istiyorum</b><small>Toplam: <strong data-count="firfir">…</strong></small></button><button class="shared-button" data-action="sharedButton" data-key="hasmetlim"><span>💗</span><b>Haşmetlimi istiyorum</b><small>Toplam: <strong data-count="hasmetlim">…</strong></small></button><p id="sharedStatus" class="muted">Sayaçlar iki telefonda ortaktır. Uygulama açıkken bildirimler kontrol edilir.</p></section>`);
+  refreshSharedPanel();
+
  }else if(tab==="profile"){
   const p=await get("profile")||{},m=await get("mert")||{};view.innerHTML=`<h2>Benim profillerim ♡</h2><p class="muted">Bu küçük dünya sizin için.</p><section class="panel"><div class="profile-row">${photoHTML(p.photo)}<div><b>${esc(p.name||"Berfin")}</b><div class="muted">Benim profilim</div></div><button class="secondary" data-action="editProfile">Düzenle</button></div><div class="profile-row">${photoHTML(m.photo,"💗")}<div><b>${esc(m.name||"Mert")}</b><div class="muted">Sevgilim</div></div><button class="secondary" data-action="editMert">Düzenle</button></div></section><div class="section-head"><h3>Berfista ayarları</h3></div><section class="panel"><div class="backup-actions"><button class="primary" data-action="export">Yedek oluştur ↓</button><button class="secondary" data-action="import">Yedeği geri yükle ↑</button></div><p class="muted">Yedek dosyası yalnızca bu iPhone'da oluşturulur. Fotoğraflar ve kayıtlar da dosyaya dahil edilir. Yedekleme için internet gerekmez.</p></section>`;
+
+  view.insertAdjacentHTML('beforeend', `<div class="section-head"><h3>Hesap eşleştirme ♡</h3></div><section class="panel"><p class="muted">Mert, Berfin için tek kullanımlık davet kodu oluşturabilir.</p><button class="primary full" data-action="makeInvite">Davet kodu oluştur</button><div id="inviteResult" class="invite-result"></div><form method="post" action="/__logout"><button class="secondary full" type="submit">Oturumu kapat</button></form></section>`);
+
  }else if(tab==="lists"){
   view.innerHTML=`<h2>Listelerim ♡</h2><div class="grid">${tile("🎬","Film & diziler","İzleme listesi","watch")}${tile("📚","Kitaplarım","Okuma listesi","books")}${tile("👗","Kombinlerim","Fotoğraflı arşiv","outfits")}${tile("🛍️","İstek listem","Favori ve istekler","wishlist")}${tile("🧴","Bakım rutinim","Cilt ve makyaj","care")}${tile("🌱","Alışkanlıklarım","Günlük rutinler","habits")}${tile("🐱","Evcil hayvanım","Kedi dostunla ilgilen","cat")}</div>`;
  }else if(tab==="notes"||tab==="journal") await renderJournal();
@@ -83,6 +128,18 @@ async function renderLibido(){
  $("#view").innerHTML=`<h2>Kendime özel 🌷</h2><p class="muted">Libido günlüğü: İsteğe bağlı kişisel kayıt. Yalnızca bu cihazda saklanır.</p><section class="panel"><label>Tarih</label><input id="libidoDate" type="date" value="${today()}"/><label>Seviye (1–5)</label><select id="libidoLevel"><option value="1">1 · Çok düşük</option><option value="2">2 · Düşük</option><option value="3" selected>3 · Orta</option><option value="4">4 · Yüksek</option><option value="5">5 · Çok yüksek</option></select><label>İsteğe bağlı not</label><textarea id="libidoNote" placeholder="Not eklemek istersen..."></textarea><button class="primary full" data-action="saveLibido">Kaydet ♡</button></section><div class="section-head"><h3>Geçmişim</h3></div><section class="panel">${items}</section>`;
 }
 async function action(a,el){
+ if(a==="makeInvite"){await createInviteCode();return;}
+ if(a==="sharedButton"){
+   const key=el.dataset.key;
+   try { const row=await api('/api/buttons',{method:'POST',body:JSON.stringify({button_key:key})});
+     const node=document.querySelector(`[data-count="${key}"]`); if(node)node.textContent=String(row.count||0);
+     const sounds={firfir:660,hasmetlim:880};
+     try{const C=window.AudioContext||window.webkitAudioContext;if(C){const c=new C(),o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=sounds[key]||740;g.gain.setValueAtTime(.0001,c.currentTime);g.gain.exponentialRampToValueAtTime(.12,c.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+.22);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.23);}}catch(_){ }
+     toast(key==="firfir"?"🎀 İsteğin gönderildi!":"💗 Haşmetlim çağrıldı!");
+   } catch(e){toast(e.message||'Gönderilemedi. Eşleşmeyi ve interneti kontrol et.');}
+   return;
+ }
+
  if(a==="hug"){
   const fx=$("#slapFX"),messages=["Sana kocaman sarıldım! 💗","Sımsıkı, hiç bırakmadan... 🥹","Kalpten kalbe bir sarılma. ♡","Biraz daha sarılalım mı? 🌷"];
   if(fx){const msg=fx.querySelector(".slap-message");msg.textContent=messages[Math.floor(Math.random()*messages.length)];fx.classList.remove("play");void fx.offsetWidth;fx.classList.add("play");}
@@ -186,10 +243,5 @@ document.addEventListener("click",async e=>{
  const day=e.target.closest("[data-day]");if(day){selectedCalendarDay=day.dataset.day;await renderCalendar();return}
 });
 $("#profileShortcut").onclick=()=>setTab("profile");
-// Service worker is intentionally not registered: the password gate must run before app files are served.
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.getRegistrations().then(registrations => {
-    registrations.forEach(registration => registration.unregister());
-  }).catch(() => {});
-}
-openDB().then(render).catch(err=>{$("#view").innerHTML='<div class="panel">Bu tarayıcıda yerel kayıt açılamadı. Lütfen Safari kullanın.</div>';console.error(err)});
+if("serviceWorker" in navigator){navigator.serviceWorker.register("./sw.js").catch(()=>{});}
+openDB().then(async()=>{await render();pollPartnerNotifications();setInterval(pollPartnerNotifications,12000);}).catch(err=>{$("#view").innerHTML='<div class="panel">Bu tarayıcıda yerel kayıt açılamadı. Lütfen Safari kullanın.</div>';console.error(err)});

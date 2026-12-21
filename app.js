@@ -1,0 +1,114 @@
+const DB_NAME="berfista-db", STORE="records";
+let db, tab="home", calendarCursor=new Date(new Date().getFullYear(),new Date().getMonth(),1), selectedCalendarDay=today();
+const $=s=>document.querySelector(s);
+function today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
+const dateTR=d=>d?new Date(d+"T12:00:00").toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric"}):"";
+function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB_NAME,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>{db=r.result;resolve()};r.onerror=()=>reject(r.error)})}
+function get(k){return new Promise((res,rej)=>{const r=db.transaction(STORE).objectStore(STORE).get(k);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function set(k,v){return new Promise((res,rej)=>{const t=db.transaction(STORE,"readwrite");t.objectStore(STORE).put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
+function all(){return new Promise(res=>{const r=db.transaction(STORE).objectStore(STORE).getAllKeys();r.onsuccess=async()=>res(await Promise.all(r.result.map(async k=>[k,await get(k)])))})}
+function toast(s){const t=$("#toast");t.textContent=s;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),1900)}
+function esc(s=""){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function photoHTML(src,emoji="🌷"){return `<div class="photo">${src?`<img src="${src}" alt="Profil fotoğrafı">`:emoji}</div>`}
+function tile(icon,title,sub,action){return `<button class="tile" data-action="${action}"><span class="emoji">${icon}</span><strong>${title}</strong><small>${sub}</small></button>`}
+function setTab(next){tab=next;document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===next));render()}
+async function render(){
+ const view=$("#view");
+ if(tab==="home"){
+  const p=await get("profile")||{},water=await get("water")||{count:0,goal:8},mood=await get("mood")||{};
+  view.innerHTML=`<section class="hero"><div class="date-line">${dateTR(today())}</div><h2>Merhaba ${esc(p.name||"Berfin")} ♡</h2><p>Bugün kendin için güzel bir şey yap.</p></section>
+  <section class="love-note"><span class="love-note-heart">♡</span><strong>Mert seni çok seviyor. ❤️</strong><small>Her gün, her koşulda...</small></section>
+  <section class="slap-card"><div class="slap-copy"><strong>Biraz sinirini çıkar 😼</strong><small>Mert'e minik bir sanal tokat gönder.</small></div><button class="slap-button" data-action="slap">Mert'e Vur 👋</button><div class="slap-fx" id="slapFX" aria-live="polite"><span class="slap-hand">👋</span><strong class="slap-message"></strong></div></section>
+  <div class="section-head"><h3>Bugünün küçük hedefleri</h3><span class="pill">my day</span></div><div class="grid">${tile("💧","Su takibim",`${water.count}/${water.goal} bardak`,`water`)}${tile("🌸","Ruh halim",mood[today()]||"Bugün nasıl hissediyorsun?","mood")}${tile("💗","Mert'e puanım","Bugünü değerlendir","love")}${tile("🌙","Uyku takibim","Uyku saatlerini kaydet","sleep")}</div>
+  <div class="section-head"><h3>Benim dünyam</h3><span class="pill">explore</span></div><div class="grid">${tile("🎬","Film & diziler","İzleme listem","watch")}${tile("📚","Kitaplarım","Okuma takibi","books")}${tile("📔","Günlüğüm","Anılarını sakla","journal")}${tile("🗓️","Takvimim","Özel günler ve notlar","calendar")}${tile("🧴","Bakım rutinim","Cilt & makyaj","care")}${tile("👗","Kombinlerim","Kıyafet arşivi","outfits")}</div>`;
+ }else if(tab==="profile"){
+  const p=await get("profile")||{},m=await get("mert")||{};view.innerHTML=`<h2>Benim profillerim ♡</h2><p class="muted">Bu küçük dünya sizin için.</p><section class="panel"><div class="profile-row">${photoHTML(p.photo)}<div><b>${esc(p.name||"Berfin")}</b><div class="muted">Benim profilim</div></div><button class="secondary" data-action="editProfile">Düzenle</button></div><div class="profile-row">${photoHTML(m.photo,"💗")}<div><b>${esc(m.name||"Mert")}</b><div class="muted">Sevgilim</div></div><button class="secondary" data-action="editMert">Düzenle</button></div></section><div class="section-head"><h3>Berfista ayarları</h3></div><section class="panel"><div class="backup-actions"><button class="primary" data-action="export">Yedek oluştur ↓</button><button class="secondary" data-action="import">Yedeği geri yükle ↑</button></div><p class="muted">Yedek dosyası yalnızca bu iPhone'da oluşturulur. Fotoğraflar ve kayıtlar da dosyaya dahil edilir. Yedekleme için internet gerekmez.</p></section>`;
+ }else if(tab==="lists"){
+  view.innerHTML=`<h2>Listelerim ♡</h2><div class="grid">${tile("🎬","Film & diziler","İzleme listesi","watch")}${tile("📚","Kitaplarım","Okuma listesi","books")}${tile("👗","Kombinlerim","Fotoğraflı arşiv","outfits")}${tile("🛍️","İstek listem","Favori ve istekler","wishlist")}${tile("🧴","Bakım rutinim","Cilt ve makyaj","care")}${tile("🌱","Alışkanlıklarım","Günlük rutinler","habits")}</div>`;
+ }else if(tab==="notes"||tab==="journal") await renderJournal();
+ else if(tab==="calendar") await renderCalendar();
+}
+async function renderJournal(){
+ const arr=await get("notes")||[];
+ const content=arr.length?arr.map((x,i)=>`<article class="journal-card">${x.photo?`<img class="journal-photo" src="${x.photo}" alt="Günlük fotoğrafı">`:``}<div class="journal-content"><div class="item-sub">📅 ${esc(dateTR(x.date)||dateTR(today()))}</div><div class="item-title">${esc(x.title||"Günlüğüm")}</div><p>${esc(x.body||"")}</p><div class="journal-actions"><button class="secondary" data-edit-note="${i}">Düzenle</button><button class="danger" data-delete="notes" data-index="${i}">Sil</button></div></div></article>`).join(""):`<div class="empty">📔🌷 Günlüğün henüz boş. İlk güzel anını kaydet!</div>`;
+ $("#view").innerHTML=`<div class="section-head"><div><h2>Günlüğüm ♡</h2><p class="muted">Küçük anılar, büyük mutluluklar.</p></div><button class="primary" data-action="add" data-key="notes">+ Yeni yazı</button></div><section class="panel collection-panel">${content}</section>`;
+}
+async function renderCollection(key,title,button,emoji){
+ const arr=await get(key)||[];
+ const content=arr.length?arr.map((x,i)=>key==="outfits"?`<article class="outfit-card">${x.photo?`<img class="outfit-photo" src="${x.photo}" alt="${esc(x.title)} kombini">`:`<div class="outfit-placeholder">👗🌷</div>`}<div class="outfit-info"><div class="item-title">${esc(x.title)}</div><div class="item-sub">📅 ${esc(dateTR(x.date)||x.date||"")}</div>${x.body?`<p>${esc(x.body)}</p>`:""}</div><button class="danger" data-delete="${key}" data-index="${i}">Sil</button></article>`:`<div class="item"><div><div class="item-title">${esc(x.title)}</div><div class="item-sub">${esc(x.body||x.status||x.date||"")}</div></div><button class="danger" data-delete="${key}" data-index="${i}">Sil</button></div>`).join(""):`<div class="empty">${emoji} Henüz kayıt yok. İlk kaydını ekle!</div>`;
+ $("#view").innerHTML=`<div class="section-head"><h2>${title}</h2><button class="primary" data-action="add" data-key="${key}">+ ${button}</button></div><section class="panel collection-panel">${content}</section>`;
+}
+async function renderCalendar(){
+ const ratings=await get("ratings")||{},events=await get("calendarEvents")||{};
+ const y=calendarCursor.getFullYear(),m=calendarCursor.getMonth(),first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate(),offset=(first+6)%7;
+ let cells=["P","S","Ç","P","C","C","P"].map(x=>`<span class="dow">${x}</span>`).join("");
+ for(let i=0;i<offset;i++)cells+="<span></span>";
+ for(let n=1;n<=days;n++){const key=`${y}-${String(m+1).padStart(2,"0")}-${String(n).padStart(2,"0")}`,hasEvent=(events[key]||[]).length,marked=!!ratings[key];cells+=`<button class="${marked?"marked":""} ${hasEvent?"has-event":""} ${selectedCalendarDay===key?"selected-day":""}" data-day="${key}">${n}${marked?`<br>♥`:hasEvent?`<br>•`:``}</button>`}
+ const dayEvents=events[selectedCalendarDay]||[];
+ const eventHTML=dayEvents.length?dayEvents.map((ev,i)=>`<div class="item"><div><div class="item-title">${esc(ev.title)}</div><div class="item-sub">${esc(ev.time||"")} ${esc(ev.body||"")}</div></div><button class="danger" data-delete-event="${i}" data-date="${selectedCalendarDay}">Sil</button></div>`).join(""):`<div class="empty">Bu gün için henüz bir plan yok. 🌷</div>`;
+ const rating=ratings[selectedCalendarDay];
+ $("#view").innerHTML=`<h2>Takvimim ♡</h2><section class="panel calendar-panel"><div class="calendar-month"><button class="secondary" data-month="-1" aria-label="Önceki ay">‹</button><strong>${calendarCursor.toLocaleDateString("tr-TR",{month:"long",year:"numeric"})}</strong><button class="secondary" data-month="1" aria-label="Sonraki ay">›</button></div><div class="calendar-grid">${cells}</div><div class="calendar-legend"><span>♥ Mert'e puan verdiğin gün</span><span>• Etkinlik olan gün</span></div></section><div class="section-head"><h3>${dateTR(selectedCalendarDay)}</h3><button class="primary" data-action="addEvent">+ Etkinlik ekle</button></div><section class="panel">${eventHTML}${rating?`<div class="rating-summary">💗 Mert'e puanın: <b>${rating.score}/10</b>${rating.note?`<p>${esc(rating.note)}</p>`:""}</div>`:""}</section><div class="section-head"><h3>Sevgilimi Seviyorum</h3><span class="pill">0–10</span></div><section class="panel"><p class="muted">Seçili günü puanlayabilir, eski puanlarını takvimden görebilirsin.</p><button class="primary full" data-action="love" data-date="${selectedCalendarDay}">${rating?"Bu günü düzenle ♡":"Bu günü puanla ♡"}</button></section>`;
+}
+function openModal(html,onSubmit){const modal=$("#modal"),form=$("#modalForm");$("#modalContent").innerHTML=html;modal.showModal();form.onsubmit=async e=>{e.preventDefault();try{await onSubmit(new FormData(form));modal.close();await render();toast("Kaydedildi ♡")}catch(err){console.error(err);toast("Kaydedilemedi. Bir kez daha dene.")}}}
+$("#modal").addEventListener("click",e=>{if(e.target.id==="modal")$("#modal").close()});
+$(".modal-close").addEventListener("click",e=>{e.preventDefault();e.stopPropagation();$("#modal").close()});
+function resizeImage(file,maxSide=1100,quality=.78){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(reader.error);reader.onload=()=>{const img=new Image();img.onerror=()=>reject(new Error("Fotoğraf açılamadı"));img.onload=()=>{const scale=Math.min(1,maxSide/Math.max(img.width,img.height));const canvas=document.createElement("canvas");canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL("image/jpeg",quality))};img.src=reader.result};reader.readAsDataURL(file)})}
+async function action(a,el){
+ if(a==="slap"){
+  const fx=$("#slapFX"),messages=["Ayy! Tamam tamam, Berfin haklı! 😂","Kalbime değil yanağıma geldi! 💗","Mert kısa süreliğine çevrimdışı... 😵‍💫","Bu tokat sevgi içeriyor, itirazım yok! 🥹","Tamam aşkım, özür dilerim! 🙈"];
+  if(fx){const msg=fx.querySelector(".slap-message");msg.textContent=messages[Math.floor(Math.random()*messages.length)];fx.classList.remove("play");void fx.offsetWidth;fx.classList.add("play");}
+  if(navigator.vibrate)navigator.vibrate(90);
+  return;
+ }
+ if(a==="journal"){setTab("notes");return}
+ if(a==="calendar"){setTab("calendar");return}
+ if(a==="editProfile"||a==="editMert"){const key=a==="editProfile"?"profile":"mert",v=await get(key)||{},title=key==="profile"?"Berfin'in profili":"Mert'in profili";openModal(`<h2>${title}</h2><label>İsim</label><input name="name" value="${esc(v.name||(key==="mert"?"Mert":"Berfin"))}" required><label>Doğum tarihi</label><input type="date" name="birthday" value="${v.birthday||""}"><label>Profil fotoğrafı</label><input type="file" name="photo" accept="image/*"><button class="primary full">Kaydet</button>`,async f=>{let photo=v.photo||"";const file=f.get("photo");if(file&&file.size)photo=await resizeImage(file,700,.78);await set(key,{name:f.get("name"),birthday:f.get("birthday"),photo})});return}
+ if(a==="water"){const v=await get("water")||{count:0,goal:8};openModal(`<h2>Su takibim 💧</h2><label>İçilen bardak</label><input name="count" type="number" min="0" value="${v.count}"><label>Günlük hedef</label><input name="goal" type="number" min="1" value="${v.goal}"><button class="primary full">Kaydet</button>`,async f=>set("water",{count:+f.get("count"),goal:+f.get("goal")}));return}
+ if(a==="mood"){const v=await get("mood")||{};openModal(`<h2>Bugün nasıl hissediyorsun? 🌸</h2><select name="mood">${["Harika 😍","Mutlu 😊","Sakin 🌿","Yorgun 😴","Üzgün 🥺","Stresli 🫧"].map(x=>`<option ${v[today()]===x?"selected":""}>${x}</option>`)}</select><button class="primary full">Kaydet</button>`,async f=>{v[today()]=f.get("mood");await set("mood",v)});return}
+ if(a==="love"){const r=await get("ratings")||{},day=el.dataset.date||today(),v=r[day]||{};openModal(`<h2>Sevgilimi Seviyorum ♡</h2><p class="muted">${dateTR(day)} · Mert'e bugün kaç puan?</p><label>Puan (0–10)</label><input name="score" type="range" min="0" max="10" value="${v.score??10}" oninput="this.nextElementSibling.textContent=this.value+'/10'"><b>${v.score??10}/10</b><label>Bugünün notu</label><textarea name="note" placeholder="Bugün Mert'i neden seviyorum?">${esc(v.note||"")}</textarea><button class="primary full">Günü kaydet ♡</button>`,async f=>{r[day]={score:+f.get("score"),note:f.get("note")};await set("ratings",r)});return}
+ if(a==="addEvent"){const day=selectedCalendarDay;openModal(`<h2>Takvime ekle 🌷</h2><p class="muted">${dateTR(day)}</p><label>Etkinlik / özel gün</label><input name="title" required placeholder="Örn. Berfin'in doğum günü"><label>Saat (isteğe bağlı)</label><input type="time" name="time"><label>Not</label><textarea name="body" placeholder="Küçük bir hatırlatma..."></textarea><button class="primary full">Takvime kaydet</button>`,async f=>{const allEvents=await get("calendarEvents")||{};allEvents[day]=allEvents[day]||[];allEvents[day].push({title:f.get("title"),time:f.get("time"),body:f.get("body")});await set("calendarEvents",allEvents)});return}
+ if(a==="add"){
+  const key=el.dataset.key,labels={notes:"Günlük yazısı",watch:"Film veya dizi",books:"Kitap",outfits:"Kombin",wishlist:"İstek",care:"Bakım rutini",habits:"Alışkanlık"};
+  const isJournal=key==="notes",isOutfit=key==="outfits";
+  const extra=(isJournal||isOutfit)?`<label>Tarih</label><input name="date" type="date" value="${today()}" required><label>Fotoğraf ekle</label><input name="photo" type="file" accept="image/*"><p class="muted">Fotoğraf bu iPhone'da saklanır.</p>`:"";
+  openModal(`<h2>${isJournal?"Günlüğüme yaz 📔":isOutfit?"Yeni kombinim 🎀":"Yeni kayıt ♡"}</h2><label>${isJournal?"Başlık":"Başlık"}</label><input name="title" required placeholder="${labels[key]||"Başlık"}">${extra}<label>${isJournal?"Bugün neler oldu?":"Açıklama"}</label><textarea name="body" placeholder="${isJournal?"Aklından geçenleri, güzel anılarını yaz...":isOutfit?"Kombin detayları, marka veya nerede giydin...":"Detay ekle..."}"></textarea><button class="primary full">Kaydet ♡</button>`,async f=>{const arr=await get(key)||[];let photo="";const file=f.get("photo");if(file&&file.size)photo=await resizeImage(file,isJournal?1200:1000,.76);arr.unshift({title:f.get("title"),body:f.get("body"),date:(isJournal||isOutfit)?f.get("date"):today(),photo});await set(key,arr)});return;
+ }
+ if(a==="editNote"){const i=+el.dataset.index,arr=await get("notes")||[],v=arr[i];if(!v)return;openModal(`<h2>Günlüğü düzenle 📔</h2><label>Başlık</label><input name="title" value="${esc(v.title)}" required><label>Tarih</label><input name="date" type="date" value="${v.date||today()}" required><label>Fotoğrafı değiştir</label><input name="photo" type="file" accept="image/*"><label>Yazın</label><textarea name="body">${esc(v.body||"")}</textarea><button class="primary full">Değişiklikleri kaydet</button>`,async f=>{const file=f.get("photo");if(file&&file.size)v.photo=await resizeImage(file,1200,.76);v.title=f.get("title");v.date=f.get("date");v.body=f.get("body");arr[i]=v;await set("notes",arr)});return}
+ if(["watch","books","outfits","wishlist","care","habits"].includes(a)){await renderCollection(a,{watch:"Film & diziler",books:"Kitaplarım",outfits:"Kombinlerim",wishlist:"İstek listem",care:"Bakım rutinim",habits:"Alışkanlıklarım"}[a],"Ekle","♡");return}
+ if(a==="sleep"){openModal(`<h2>Uyku takibim 🌙</h2><label>Uykuya dalış</label><input type="time" name="start" required><label>Uyanış</label><input type="time" name="end" required><button class="primary full">Kaydet</button>`,async f=>set("sleep:"+today(),{start:f.get("start"),end:f.get("end")}));return}
+ if(a==="export"){
+  const records=Object.fromEntries(await all());
+  const backup={app:"BERFISTA",formatVersion:1,exportedAt:new Date().toISOString(),records};
+  const blob=new Blob([JSON.stringify(backup)],{type:"application/json"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");
+  link.href=url;link.download=`berfista-yedek-${today()}.json`;document.body.appendChild(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);toast("Yedek dosyası hazır ♡");return
+ }
+ if(a==="import"){
+  const picker=document.createElement("input");picker.type="file";picker.accept=".json,application/json";
+  picker.onchange=async()=>{
+   const file=picker.files&&picker.files[0];if(!file)return;
+   try{
+    const parsed=JSON.parse(await file.text());
+    const records=parsed&&parsed.app==="BERFISTA"?parsed.records:parsed;
+    if(!records||typeof records!=="object"||Array.isArray(records)||Object.keys(records).length===0)throw new Error("Geçersiz yedek dosyası");
+    if(!confirm("Bu iPhone'daki mevcut BERFISTA kayıtları seçtiğin yedekle değiştirilecek. Önce mevcut verilerini yedeklediğinden emin ol. Devam edilsin mi?"))return;
+    await new Promise((resolve,reject)=>{const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE);store.clear();for(const [key,value] of Object.entries(records))store.put(value,key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("Yedek geri yüklenemedi"))});
+    await render();toast("Yedek başarıyla geri yüklendi ♡");
+   }catch(err){console.error(err);alert("Yedek açılamadı. BERFISTA yedek JSON dosyasını seçtiğinden emin ol.")}
+  };
+  picker.click();return
+ }
+}
+document.addEventListener("click",async e=>{
+ const nav=e.target.closest("[data-tab]");if(nav){setTab(nav.dataset.tab);return}
+ const month=e.target.closest("[data-month]");if(month){calendarCursor.setMonth(calendarCursor.getMonth()+Number(month.dataset.month));await renderCalendar();return}
+ const act=e.target.closest("[data-action]");if(act){await action(act.dataset.action,act);return}
+ const edit=e.target.closest("[data-edit-note]");if(edit){await action("editNote",{dataset:{index:edit.dataset.editNote}});return}
+ const delEvent=e.target.closest("[data-delete-event]");if(delEvent){const events=await get("calendarEvents")||{},day=delEvent.dataset.date;events[day].splice(+delEvent.dataset.deleteEvent,1);if(!events[day].length)delete events[day];await set("calendarEvents",events);await renderCalendar();toast("Etkinlik silindi");return}
+ const del=e.target.closest("[data-delete]");if(del){const arr=await get(del.dataset.delete)||[];arr.splice(+del.dataset.index,1);await set(del.dataset.delete,arr);await render();toast("Kayıt silindi");return}
+ const day=e.target.closest("[data-day]");if(day){selectedCalendarDay=day.dataset.day;await renderCalendar();return}
+});
+$("#profileShortcut").onclick=()=>setTab("profile");
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+openDB().then(render).catch(err=>{$("#view").innerHTML='<div class="panel">Bu tarayıcıda yerel kayıt açılamadı. Lütfen Safari kullanın.</div>';console.error(err)});

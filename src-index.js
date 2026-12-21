@@ -1,173 +1,95 @@
 const COOKIE = "berfista_session";
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
-const enc = new TextEncoder();
 
-function b64u(bytes) {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+function bytesToBase64Url(bytes) {
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
-function unb64u(s) {
-  const v = s.replace(/-/g, "+").replace(/_/g, "/");
-  return Uint8Array.from(atob(v + "=".repeat((4 - v.length % 4) % 4)), c => c.charCodeAt(0));
-}
-async function digest(value) {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(value)));
+function base64UrlToBytes(value) {
+  const s = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = s + "=".repeat((4 - s.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, c => c.charCodeAt(0));
 }
 async function hmac(value, secret) {
-  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(value)));
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]
+  );
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
 }
-async function passwordHash(password, salt) {
-  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: enc.encode(salt), iterations: 210000, hash: "SHA-256" }, key, 256);
-  return b64u(new Uint8Array(bits));
-}
-function randomId(bytes = 16) {
-  const a = crypto.getRandomValues(new Uint8Array(bytes));
-  return b64u(a);
-}
-function cookie(value, maxAge) {
-  return `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
-}
-function html(body, status = 200) {
-  return new Response(`<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#fff0f6"><title>BERFISTA ♡</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:22px;background:linear-gradient(145deg,#fff7fb,#f0eafb);font-family:-apple-system,BlinkMacSystemFont,sans-serif;color:#493b45}main{width:min(100%,400px);background:#fff;border:1px solid #f0e3e9;border-radius:26px;padding:26px;box-shadow:0 12px 40px #9c708322;text-align:center}h1{font-family:Georgia,serif;margin:4px 0 8px}p{color:#947f8b;font-size:14px;line-height:1.5}input{width:100%;padding:14px;border:1px solid #e9dbe3;border-radius:13px;font-size:16px;margin:8px 0 14px}button,.btn{display:block;width:100%;padding:14px;border:0;border-radius:13px;background:#d98eaa;color:white;font-size:16px;font-weight:700;text-decoration:none;margin-top:10px}.err{color:#b5475c;min-height:20px;font-size:13px}.code{font-size:25px;letter-spacing:3px;font-weight:800;background:#fff2f7;padding:15px;border-radius:12px;overflow-wrap:anywhere}</style><main><div style="font-size:34px">🎀</div><h1>berfista ♡</h1>${body}</main></html>`, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+async function validSession(request, env) {
+  const cookieHeader = request.headers.get("Cookie") || "";
+  const item = cookieHeader.split(";").map(x => x.trim()).find(x => x.startsWith(COOKIE + "="));
+  if (!item) return false;
+  try {
+    const token = item.slice(COOKIE.length + 1).split(".");
+    if (token.length !== 2) return false;
+    const expires = Number(token[0]);
+    if (!Number.isFinite(expires) || expires < Math.floor(Date.now() / 1000)) return false;
+    const expected = await hmac(token[0], env.SESSION_SECRET);
+    const supplied = base64UrlToBytes(token[1]);
+    if (expected.length !== supplied.length) return false;
+    let diff = 0;
+    for (let i = 0; i < expected.length; i++) diff |= expected[i] ^ supplied[i];
+    return diff === 0;
+  } catch { return false; }
 }
 function loginPage(error = "") {
-  return html(`<p>Bu küçük dünya yalnızca size ait.<br>Mert veya Berfin hesabınla giriş yap.</p><form method="POST" action="/__login"><input name="username" autocomplete="username" placeholder="Kullanıcı adı (mert / berfin)" required><input name="password" type="password" autocomplete="current-password" placeholder="Parola" required><button type="submit">Giriş yap ♡</button></form><div class="err">${error}</div><p>Berfin, davet kodun varsa <a href="/__register">buradan hesap oluştur.</a></p>`);
+  return new Response(`<!doctype html><html lang="tr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fff0f6"><title>BERFISTA • Özel giriş</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(145deg,#fff7fb,#f0eafb);font-family:-apple-system,BlinkMacSystemFont,sans-serif;color:#493b45}
+main{width:min(100%,390px);background:#fff;border:1px solid #f0e3e9;border-radius:26px;padding:28px;box-shadow:0 12px 40px #9c708322;text-align:center}
+h1{font-family:Georgia,serif;margin:4px 0 8px}p{color:#947f8b;font-size:14px;line-height:1.5}
+input{width:100%;padding:14px;border:1px solid #e9dbe3;border-radius:13px;font-size:16px;margin:14px 0}
+button{width:100%;padding:14px;border:0;border-radius:13px;background:#d98eaa;color:white;font-size:16px;font-weight:700}
+.err{color:#b5475c;min-height:20px;font-size:13px}
+</style><main><div style="font-size:34px">🎀</div><h1>berfista ♡</h1>
+<p>Bu küçük dünya yalnızca size ait.<br>Devam etmek için ortak parolanızı girin.</p>
+<form method="POST" action="/__login"><input name="password" type="password" autocomplete="current-password" placeholder="Özel parola" required autofocus>
+<button type="submit">Giriş yap ♡</button></form><div class="err">${error}</div></main></html>`, {
+    status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+  });
 }
-async function currentUser(request, env) {
-  const raw = (request.headers.get("Cookie") || "").split(";").map(x => x.trim()).find(x => x.startsWith(COOKIE + "="));
-  if (!raw) return null;
-  try {
-    const [payload, signature] = raw.slice(COOKIE.length + 1).split(".");
-    if (!payload || !signature) return null;
-    const expected = b64u(await hmac(payload, env.SESSION_SECRET));
-    if (expected !== signature) return null;
-    const data = JSON.parse(new TextDecoder().decode(unb64u(payload)));
-    if (!data.exp || data.exp < Math.floor(Date.now() / 1000) || !data.uid) return null;
-    return await env.DB.prepare("SELECT id, username, pair_id FROM users WHERE id = ?").bind(data.uid).first();
-  } catch { return null; }
-}
-async function setSession(user, env) {
-  const payload = b64u(enc.encode(JSON.stringify({ uid: user.id, exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS })));
-  const sig = b64u(await hmac(payload, env.SESSION_SECRET));
-  return cookie(`${payload}.${sig}`, SESSION_SECONDS);
-}
-async function ensureMert(env, password) {
-  const existing = await env.DB.prepare("SELECT id, username, password_hash, password_salt FROM users WHERE username = 'mert'").first();
-  if (existing) return existing;
-  if (!env.BERFISTA_PASSWORD || password !== env.BERFISTA_PASSWORD) return null;
-  const id = randomId(), salt = randomId(16), hash = await passwordHash(password, salt);
-  await env.DB.prepare("INSERT INTO users (id, username, password_hash, password_salt, pair_id) VALUES (?, 'mert', ?, ?, ?)").bind(id, hash, salt, id).run();
-  return { id, username: "mert", password_hash: hash, password_salt: salt };
-}
-async function json(request) {
-  try { return await request.json(); } catch { return {}; }
-}
-function jsonResponse(data, status = 200) {
-  return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+function cookie(value, maxAge) {
+  return `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 }
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/__login") return loginPage();
-
     if (request.method === "POST" && url.pathname === "/__login") {
       const origin = request.headers.get("Origin");
       if (origin && origin !== url.origin) return new Response("Forbidden", { status: 403 });
       const form = await request.formData();
-      const username = String(form.get("username") || "").trim().toLowerCase();
-      const password = String(form.get("password") || "");
-      let user = null;
-      if (username === "mert") user = await ensureMert(env, password);
-      else user = await env.DB.prepare("SELECT id, username, password_hash, password_salt, pair_id FROM users WHERE username = ?").bind(username).first();
-      if (!user || !user.password_hash || await passwordHash(password, user.password_salt) !== user.password_hash) return loginPage("Kullanıcı adı veya parola hatalı.");
-      return new Response(null, { status: 303, headers: { "Location": "/", "Set-Cookie": await setSession(user, env), "Cache-Control": "no-store" } });
-    }
-
-    if (request.method === "GET" && url.pathname === "/__register") {
-      const code = url.searchParams.get("code") || "";
-      return html(`<p>Berfin için davetli hesap oluşturma.</p><form method="POST" action="/__register"><input name="code" value="${code.replace(/[^A-Za-z0-9-]/g, "")}" placeholder="Davet kodu" required><input name="username" value="berfin" placeholder="Kullanıcı adı" required><input name="password" type="password" minlength="10" autocomplete="new-password" placeholder="Kendi parolan (en az 10 karakter)" required><button type="submit">Hesabımı oluştur ♡</button></form>`);
-    }
-
-    if (request.method === "POST" && url.pathname === "/__register") {
-      const form = await request.formData();
-      const code = String(form.get("code") || "").trim().toUpperCase();
-      const username = String(form.get("username") || "berfin").trim().toLowerCase();
-      const password = String(form.get("password") || "");
-      if (!/^[a-z0-9_]{3,20}$/.test(username) || password.length < 10 || !code) return html(`<p class="err">Kullanıcı adı veya parola kurallara uymuyor. Parola en az 10 karakter olmalı.</p><a class="btn" href="/__register">Geri dön</a>`, 400);
-      const codeHash = b64u(await digest(code));
-      const invite = await env.DB.prepare("SELECT id, created_by, expires_at, used_at FROM invitations WHERE code_hash = ?").bind(codeHash).first();
-      if (!invite || invite.used_at || new Date(invite.expires_at).getTime() < Date.now()) return html(`<p class="err">Davet kodu geçersiz, kullanılmış veya süresi dolmuş.</p><a class="btn" href="/__register">Tekrar dene</a>`, 400);
-      const exists = await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(username).first();
-      if (exists) return html(`<p class="err">Bu kullanıcı adı kullanılıyor.</p><a class="btn" href="/__register">Başka ad dene</a>`, 409);
-      const inviter = await env.DB.prepare("SELECT id, pair_id FROM users WHERE id = ?").bind(invite.created_by).first();
-      if (!inviter) return new Response("Davet sahibi bulunamadı", { status: 400 });
-      const pairId = inviter.pair_id || inviter.id;
-      const id = randomId(), salt = randomId(16), hash = await passwordHash(password, salt);
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO users (id, username, password_hash, password_salt, pair_id) VALUES (?, ?, ?, ?, ?)").bind(id, username, hash, salt, pairId),
-        env.DB.prepare("UPDATE users SET pair_id = ? WHERE id = ?").bind(pairId, inviter.id),
-        env.DB.prepare("UPDATE invitations SET used_at = CURRENT_TIMESTAMP WHERE id = ? AND used_at IS NULL").bind(invite.id)
+      const supplied = String(form.get("password") || "");
+      const [a, b] = await Promise.all([
+        crypto.subtle.digest("SHA-256", new TextEncoder().encode(supplied)),
+        crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.BERFISTA_PASSWORD || ""))
       ]);
-      const user = { id, username, pair_id: pairId };
-      return new Response(null, { status: 303, headers: { "Location": "/", "Set-Cookie": await setSession(user, env), "Cache-Control": "no-store" } });
+      const aa = new Uint8Array(a), bb = new Uint8Array(b);
+      let diff = aa.length ^ bb.length;
+      for (let i = 0; i < Math.min(aa.length, bb.length); i++) diff |= aa[i] ^ bb[i];
+      if (!env.BERFISTA_PASSWORD || diff !== 0) {
+        return loginPage("Parola doğru değil. Tekrar dene.");
+      }
+      const exp = String(Math.floor(Date.now() / 1000) + SESSION_SECONDS);
+      const sig = bytesToBase64Url(await hmac(exp, env.SESSION_SECRET));
+      return new Response(null, {
+        status: 303,
+        headers: { "Location": "/", "Set-Cookie": cookie(`${exp}.${sig}`, SESSION_SECONDS), "Cache-Control": "no-store" }
+      });
     }
-
-    if (request.method === "POST" && url.pathname === "/__logout") return new Response(null, { status: 303, headers: { "Location": "/__login", "Set-Cookie": cookie("", 0) } });
-
-    const user = await currentUser(request, env);
-    if (request.method === "GET" && url.pathname === "/__login") return loginPage();
-    if (!user) {
+    if (request.method === "POST" && url.pathname === "/__logout") {
+      return new Response(null, { status: 303, headers: { "Location": "/__login", "Set-Cookie": cookie("", 0) } });
+    }
+    if (!(await validSession(request, env))) {
       if (request.method === "GET" || request.method === "HEAD") return loginPage();
-      return jsonResponse({ error: "Oturum gerekli" }, 401);
+      return new Response("Unauthorized", { status: 401 });
     }
-
-    if (request.method === "GET" && url.pathname === "/api/me") return jsonResponse({ id: user.id, username: user.username, pair_id: user.pair_id });
-
-    if (request.method === "POST" && url.pathname === "/api/invite") {
-      if (user.username !== "mert") return jsonResponse({ error: "Davet kodunu yalnızca Mert oluşturabilir." }, 403);
-      const code = randomId(6).replace(/[-_]/g, "X").toUpperCase().slice(0, 8);
-      const id = randomId(), codeHash = b64u(await digest(code));
-      const expires = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
-      await env.DB.prepare("INSERT INTO invitations (id, code_hash, created_by, expires_at) VALUES (?, ?, ?, ?)").bind(id, codeHash, user.id, expires).run();
-      return jsonResponse({ code, registration_url: `${url.origin}/__register?code=${code}`, expires_at: expires });
-    }
-
-    if (request.method === "GET" && url.pathname === "/api/records") {
-      const type = url.searchParams.get("type");
-      const q = type
-        ? env.DB.prepare("SELECT id, record_type, data, created_at, updated_at FROM private_records WHERE user_id = ? AND record_type = ? ORDER BY created_at DESC").bind(user.id, type)
-        : env.DB.prepare("SELECT id, record_type, data, created_at, updated_at FROM private_records WHERE user_id = ? ORDER BY created_at DESC").bind(user.id);
-      const result = await q.all();
-      return jsonResponse(result.results || []);
-    }
-    if (request.method === "POST" && url.pathname === "/api/records") {
-      const body = await json(request);
-      const type = String(body.record_type || "");
-      if (!/^[a-z_]{2,40}$/.test(type) || body.data === undefined) return jsonResponse({ error: "Geçersiz kayıt" }, 400);
-      if ((type === "period" || type === "libido") && user.username !== "berfin") return jsonResponse({ error: "Bu alan yalnızca Berfin'e açıktır." }, 403);
-      const id = randomId();
-      await env.DB.prepare("INSERT INTO private_records (id, user_id, record_type, data) VALUES (?, ?, ?, ?)").bind(id, user.id, type, JSON.stringify(body.data)).run();
-      return jsonResponse({ id, ok: true }, 201);
-    }
-
-    if (request.method === "GET" && url.pathname === "/api/notifications") {
-      const result = await env.DB.prepare("SELECT id, sender_id, notification_type, message, created_at, read_at FROM notifications WHERE recipient_id = ? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
-      return jsonResponse(result.results || []);
-    }
-    if (request.method === "POST" && url.pathname === "/api/notifications") {
-      const body = await json(request);
-      const allowed = ["love", "hug", "miss", "slap"];
-      if (!allowed.includes(body.notification_type) || typeof body.message !== "string" || body.message.length > 240) return jsonResponse({ error: "Geçersiz bildirim" }, 400);
-      const partner = await env.DB.prepare("SELECT id FROM users WHERE pair_id = ? AND id != ? LIMIT 1").bind(user.pair_id, user.id).first();
-      if (!partner) return jsonResponse({ error: "Henüz eşleşmiş bir hesap yok." }, 409);
-      const id = randomId();
-      await env.DB.prepare("INSERT INTO notifications (id, sender_id, recipient_id, notification_type, message) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, partner.id, body.notification_type, body.message).run();
-      return jsonResponse({ id, ok: true }, 201);
-    }
-
     const response = await env.ASSETS.fetch(request);
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "private, no-store");

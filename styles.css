@@ -34,3 +34,14 @@ body{background-color:#fff8fc;background-image:linear-gradient(#fff8fcdd,#fff8fc
 
 /* BERFISTA v6 offline personal features */
 .hug-card .slap-button{background:linear-gradient(135deg,#d77fa5,#b49ad8)}.period-highlight{background:linear-gradient(135deg,#fff0f6,#f1edff);text-align:center;margin:14px 0}.period-date{font:600 25px Georgia,serif;color:#a65f83;margin:10px 0}.period-highlight .item-sub{line-height:1.6}.hug-card .slap-fx.play .slap-hand{animation:heartBeat .8s ease-in-out 2}
+
+/* BERFISTA virtual pet */
+.cat-stage{position:relative;overflow:hidden;text-align:center;padding:28px 18px 24px;border:1px solid #f1d8e6;border-radius:26px;background:radial-gradient(circle at 20% 15%,#fff 0 7%,transparent 8%),linear-gradient(135deg,#fff0f6,#f4efff 58%,#fff8ec);box-shadow:0 8px 24px rgba(170,105,145,.09);margin:14px 0}.cat-sparkles{color:#d68bb2;letter-spacing:8px;font-size:18px}.cat-face{font-size:100px;line-height:1.5;filter:drop-shadow(0 8px 5px rgba(120,80,100,.12));animation:catBob 2.8s ease-in-out infinite}.cat-stage h2{margin:0;color:#8c5573}.cat-mood{color:#866b7b;margin:8px 0}.cat-hearts{color:#d878a5;letter-spacing:5px}.cat-panel{padding:18px}.cat-stat{display:flex;justify-content:space-between;gap:12px;margin:14px 0 7px;color:#765d6b}.cat-meter{height:9px;border-radius:99px;background:#f5e8ef;overflow:hidden}.cat-meter i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#e7a3c3,#bd91d9)}.cat-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:22px}.cat-actions button{padding:12px 6px;font-size:14px}.cat-footnote{font-size:12px;line-height:1.5;margin:18px 0 0}@keyframes catBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+
+/* BERFISTA quick messages: clear, thumb-friendly home shortcuts */
+.quick-love-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 8px}
+.quick-love-button{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-height:112px;padding:14px 13px;border:1px solid #f0dce6;border-radius:18px;text-align:left;color:#76586a;box-shadow:0 5px 16px rgba(170,105,145,.07);transition:transform .15s ease,box-shadow .15s ease}
+.quick-love-button:active{transform:scale(.97);box-shadow:0 2px 8px rgba(170,105,145,.1)}
+.quick-love-button>span{font-size:25px;line-height:1.1}.quick-love-button b{font-size:13px}.quick-love-button small{font-size:10px;color:#907d88;line-height:1.35}
+.quick-slap{background:linear-gradient(135deg,#fff0f3,#fff8fa)}.quick-love{background:linear-gradient(135deg,#fff0f6,#f9efff)}.quick-money{background:linear-gradient(135deg,#fff7e9,#fffdf5)}.quick-bored{background:linear-gradient(135deg,#f3efff,#fbf8ff)}
+.quick-love-note{font-size:10px;line-height:1.5;color:var(--muted);margin:6px 3px 16px}

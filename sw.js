@@ -1,4 +1,4 @@
-// Legacy service-worker cleanup. BERFISTA intentionally avoids offline shell caching
+// BERFISTA v10 service-worker cleanup. BERFISTA intentionally avoids offline shell caching
 // so the server-side password gate cannot be bypassed by a stale cached page.
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil((async () => {

@@ -45,3 +45,11 @@ body{background-color:#fff8fc;background-image:linear-gradient(#fff8fcdd,#fff8fc
 .quick-love-button>span{font-size:25px;line-height:1.1}.quick-love-button b{font-size:13px}.quick-love-button small{font-size:10px;color:#907d88;line-height:1.35}
 .quick-slap{background:linear-gradient(135deg,#fff0f3,#fff8fa)}.quick-love{background:linear-gradient(135deg,#fff0f6,#f9efff)}.quick-money{background:linear-gradient(135deg,#fff7e9,#fffdf5)}.quick-bored{background:linear-gradient(135deg,#f3efff,#fbf8ff)}
 .quick-love-note{font-size:10px;line-height:1.5;color:var(--muted);margin:6px 3px 16px}
+
+/* BERFISTA playful Mert reaction button */
+.quick-mert-slap{background:linear-gradient(135deg,#fff0f3,#f2edff);border-color:#e8d7ef}
+.mert-slap-fx{display:none;align-items:center;justify-content:center;gap:10px;margin:8px 0 12px;padding:14px;border-radius:16px;background:linear-gradient(135deg,#fff0f6,#f2edff);color:#94627a;text-align:center}
+.mert-slap-fx.play{display:flex;animation:slapPop .35s ease both}
+.mert-slap-emoji{font-size:30px;display:inline-block;transform-origin:bottom right}
+.mert-slap-fx.play .mert-slap-emoji{animation:slapSwing .55s ease both}
+.mert-slap-message{font-size:13px}

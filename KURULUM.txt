@@ -1,19 +1,10 @@
-BERFISTA Private Worker - parola korumalı paket
+BERFISTA v10 GÜNCELLEME
 
-Bu paket mevcut BERFISTA V5 dosyalarını korur ve Cloudflare Worker üzerinden sunucu tarafında parola denetimi ekler.
+Bu paket mevcut tek-şifreli uygulamanın public dosyalarını günceller.
+GitHub deposunda dosyalarınız kök dizindeyse, paketteki public klasörünün İÇİNDEKİ dosyaları depo köküne yükleyin.
 
-Dosyalar:
-- src-index.js: Worker giriş kodu
-- wrangler.json: Worker + ASSETS yapılandırması
-- public/: BERFISTA'nın web dosyaları
+Güncellenecek dosyalar: app.js, styles.css, index.html, manifest.webmanifest, sw.js, icon-180-v6.png, icon-512-v6.png, icon-v3.svg.
 
-ÖNEMLİ:
-- Bu paket, Cloudflare Dashboard'daki Hello World kod editörüne tek başına yapıştırılamaz.
-- Worker'ın static assets binding'i wrangler.json üzerinden tanımlanır. Cloudflare'ın resmi akışında bu yapılandırma Wrangler ile deploy edilir.
-- Dashboard'da yalnızca kodu değiştirip Deploy etmek yeterli değildir; ASSETS binding yapılandırılmadan Worker çalışmaz.
-- BERFISTA_PASSWORD ve SESSION_SECRET değerleri Worker Settings > Variables and Secrets bölümünde Secret olarak tanımlanmalıdır.
-- BERFISTA_PASSWORD için uzun, tahmin edilmesi zor, yalnızca ikinizin bildiği bir parola seçin.
-- SESSION_SECRET için rastgele en az 32 karakterlik bir değer kullanın. Bu iki değeri birbirinden farklı tutun.
-- Bu paket henüz Cloudflare'a dağıtılmadı; mevcut çalışan berfista projesine dokunmaz.
-- Worker koruması hazır olsa bile, eski açık statik yayın ayrı adresinden erişilebilir kalır. Yeni korumalı sürüm test edilmeden eski yayını kapatmayın.
-- Parola koruması sunucu tarafındadır; parola istemcideki JavaScript dosyalarına yazılmaz.
+Önce mevcut dosyaların yedeğini alın. src-index.js, wrangler.json ve Cloudflare BERFISTA_PASSWORD / SESSION_SECRET ayarlarına dokunmayın.
+
+Kedi, regl, libido, film/dizi puanlama, sarılma ve kısayol tepkileri cihazda çalışır. Kısayol tepkileri yalnızca ekranda görünür ve yerel kayda eklenir; başka telefona bildirim göndermez. Regl/libido kayıtları cihazda yerel saklanır.

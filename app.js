@@ -18,8 +18,8 @@ async function render(){
   const p=await get("profile")||{},water=await get("water")||{count:0,goal:8},mood=await get("mood")||{};
   view.innerHTML=`<section class="hero"><div class="date-line">${dateTR(today())}</div><h2>Merhaba ${esc(p.name||"Berfin")} ♡</h2><p>Bugün kendin için güzel bir şey yap.</p></section>
   <section class="love-note"><span class="love-note-heart">♡</span><strong>Mert seni çok seviyor. ❤️</strong><small>Her gün, her koşulda...</small></section>
-  <section class="slap-card"><div class="slap-copy"><strong>Biraz sinirini çıkar 😼</strong><small>Mert'e minik bir sanal tokat gönder.</small></div><button class="slap-button" data-action="slap">Mert'e Vur 👋</button><div class="slap-fx" id="slapFX" aria-live="polite"><span class="slap-hand">👋</span><strong class="slap-message"></strong></div></section>
-  <div class="section-head"><h3>Bugünün küçük hedefleri</h3><span class="pill">my day</span></div><div class="grid">${tile("💧","Su takibim",`${water.count}/${water.goal} bardak`,`water`)}${tile("🌸","Ruh halim",mood[today()]||"Bugün nasıl hissediyorsun?","mood")}${tile("💗","Mert'e puanım","Bugünü değerlendir","love")}${tile("🌙","Uyku takibim","Uyku saatlerini kaydet","sleep")}</div>
+  <section class="slap-card hug-card"><div class="slap-copy"><strong>Sana sımsıkı sarılıyorum 🫂</strong><small>Bu buton yalnızca bu telefonda tatlı bir sarılma animasyonu oynatır.</small></div><button class="slap-button hug-button" data-action="hug">Sarıl bana 🫂</button><div class="slap-fx" id="slapFX" aria-live="polite"><span class="slap-hand">🫂</span><strong class="slap-message"></strong></div></section>
+  <div class="section-head"><h3>Bugünün küçük hedefleri</h3><span class="pill">my day</span></div><div class="grid">${tile("💧","Su takibim",`${water.count}/${water.goal} bardak`,`water`)}${tile("🌸","Ruh halim",mood[today()]||"Bugün nasıl hissediyorsun?","mood")}${tile("💗","Mert'e puanım","Bugünü değerlendir","love")}${tile("🌙","Uyku takibim","Uyku saatlerini kaydet","sleep")}${tile("🩷","Regl takvimim","Tarih ve tahmini sonraki dönem","period")}${tile("🌷","Kendime özel","Libido günlüğüm","libido")}</div>
   <div class="section-head"><h3>Benim dünyam</h3><span class="pill">explore</span></div><div class="grid">${tile("🎬","Film & diziler","İzleme listem","watch")}${tile("📚","Kitaplarım","Okuma takibi","books")}${tile("📔","Günlüğüm","Anılarını sakla","journal")}${tile("🗓️","Takvimim","Özel günler ve notlar","calendar")}${tile("🧴","Bakım rutinim","Cilt & makyaj","care")}${tile("👗","Kombinlerim","Kıyafet arşivi","outfits")}</div>`;
  }else if(tab==="profile"){
   const p=await get("profile")||{},m=await get("mert")||{};view.innerHTML=`<h2>Benim profillerim ♡</h2><p class="muted">Bu küçük dünya sizin için.</p><section class="panel"><div class="profile-row">${photoHTML(p.photo)}<div><b>${esc(p.name||"Berfin")}</b><div class="muted">Benim profilim</div></div><button class="secondary" data-action="editProfile">Düzenle</button></div><div class="profile-row">${photoHTML(m.photo,"💗")}<div><b>${esc(m.name||"Mert")}</b><div class="muted">Sevgilim</div></div><button class="secondary" data-action="editMert">Düzenle</button></div></section><div class="section-head"><h3>Berfista ayarları</h3></div><section class="panel"><div class="backup-actions"><button class="primary" data-action="export">Yedek oluştur ↓</button><button class="secondary" data-action="import">Yedeği geri yükle ↑</button></div><p class="muted">Yedek dosyası yalnızca bu iPhone'da oluşturulur. Fotoğraflar ve kayıtlar da dosyaya dahil edilir. Yedekleme için internet gerekmez.</p></section>`;
@@ -53,12 +53,35 @@ function openModal(html,onSubmit){const modal=$("#modal"),form=$("#modalForm");$
 $("#modal").addEventListener("click",e=>{if(e.target.id==="modal")$("#modal").close()});
 $(".modal-close").addEventListener("click",e=>{e.preventDefault();e.stopPropagation();$("#modal").close()});
 function resizeImage(file,maxSide=1100,quality=.78){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(reader.error);reader.onload=()=>{const img=new Image();img.onerror=()=>reject(new Error("Fotoğraf açılamadı"));img.onload=()=>{const scale=Math.min(1,maxSide/Math.max(img.width,img.height));const canvas=document.createElement("canvas");canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL("image/jpeg",quality))};img.src=reader.result};reader.readAsDataURL(file)})}
+async function renderPeriod(){
+ const data=await get("periodData")||{cycle:28,duration:5,starts:[]};
+ const starts=[...(data.starts||[])].sort(); const last=starts[starts.length-1]||"";
+ let next=""; if(last){const d=new Date(last+"T12:00:00");d.setDate(d.getDate()+(Number(data.cycle)||28));next=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
+ const history=starts.slice().reverse().map((d,i)=>`<div class="item"><div><b>${esc(dateTR(d))}</b><div class="item-sub">Başlangıç tarihi</div></div><button class="danger" data-delete-period="${d}">Sil</button></div>`).join("")||'<div class="empty">Henüz regl başlangıç tarihi eklenmedi. 🌷</div>';
+ $("#view").innerHTML=`<h2>Regl takvimim ♡</h2><p class="muted">Kayıtlar yalnızca bu cihazda saklanır. Tahmini tarihler kesin değildir.</p><section class="panel period-highlight"><div class="item-sub">SONRAKİ REGL İÇİN TAHMİN</div><div class="period-date">${next?esc(dateTR(next)):"Henüz hesaplanmadı"}</div><div class="item-sub">${last?`Son başlangıç: ${esc(dateTR(last))} · Döngü: ${Number(data.cycle)||28} gün` : "Hesaplama için ilk başlangıç tarihini ekle."}</div></section><section class="panel"><h3>Yeni kayıt</h3><label>Regl başlangıç tarihi</label><input id="periodStart" type="date" value="${today()}"/><label>Ortalama döngü uzunluğu (gün)</label><input id="periodCycle" type="number" min="20" max="45" value="${Number(data.cycle)||28}"/><label>Regl süresi (gün)</label><input id="periodDuration" type="number" min="1" max="10" value="${Number(data.duration)||5}"/><button class="primary full" data-action="savePeriod">Tarihi kaydet ♡</button></section><div class="section-head"><h3>Geçmiş kayıtlar</h3></div><section class="panel">${history}</section>`;
+}
+async function renderLibido(){
+ const arr=await get("libidoEntries")||[];
+ const items=arr.slice().sort((a,b)=>b.date.localeCompare(a.date)).map((x,i)=>`<div class="item"><div><b>${esc(dateTR(x.date))}</b><div class="item-sub">Seviye: ${x.level}/5 ${x.note?`· ${esc(x.note)}`:""}</div></div><button class="danger" data-delete-libido="${i}">Sil</button></div>`).join("")||'<div class="empty">Henüz kayıt yok. Bu alan tamamen isteğe bağlı. 🌷</div>';
+ $("#view").innerHTML=`<h2>Kendime özel 🌷</h2><p class="muted">Libido günlüğü: İsteğe bağlı kişisel kayıt. Yalnızca bu cihazda saklanır.</p><section class="panel"><label>Tarih</label><input id="libidoDate" type="date" value="${today()}"/><label>Seviye (1–5)</label><select id="libidoLevel"><option value="1">1 · Çok düşük</option><option value="2">2 · Düşük</option><option value="3" selected>3 · Orta</option><option value="4">4 · Yüksek</option><option value="5">5 · Çok yüksek</option></select><label>İsteğe bağlı not</label><textarea id="libidoNote" placeholder="Not eklemek istersen..."></textarea><button class="primary full" data-action="saveLibido">Kaydet ♡</button></section><div class="section-head"><h3>Geçmişim</h3></div><section class="panel">${items}</section>`;
+}
 async function action(a,el){
- if(a==="slap"){
-  const fx=$("#slapFX"),messages=["Ayy! Tamam tamam, Berfin haklı! 😂","Kalbime değil yanağıma geldi! 💗","Mert kısa süreliğine çevrimdışı... 😵‍💫","Bu tokat sevgi içeriyor, itirazım yok! 🥹","Tamam aşkım, özür dilerim! 🙈"];
+ if(a==="hug"){
+  const fx=$("#slapFX"),messages=["Sana kocaman sarıldım! 💗","Sımsıkı, hiç bırakmadan... 🥹","Kalpten kalbe bir sarılma. ♡","Biraz daha sarılalım mı? 🌷"];
   if(fx){const msg=fx.querySelector(".slap-message");msg.textContent=messages[Math.floor(Math.random()*messages.length)];fx.classList.remove("play");void fx.offsetWidth;fx.classList.add("play");}
-  if(navigator.vibrate)navigator.vibrate(90);
+  if(navigator.vibrate)navigator.vibrate([35,45,35]);
   return;
+ }
+ if(a==="period"){await renderPeriod();return}
+ if(a==="libido"){await renderLibido();return}
+ if(a==="savePeriod"){
+  const start=$("#periodStart").value,cycle=Number($("#periodCycle").value),duration=Number($("#periodDuration").value);
+  if(!start||cycle<20||cycle>45||duration<1||duration>10){toast("Tarih veya döngü değerini kontrol et.");return}
+  const d=await get("periodData")||{starts:[]};d.starts=[...new Set([...(d.starts||[]),start])].sort();d.cycle=cycle;d.duration=duration;await set("periodData",d);await renderPeriod();toast("Regl kaydı saklandı ♡");return;
+ }
+ if(a==="saveLibido"){
+  const date=$("#libidoDate").value,level=Number($("#libidoLevel").value),note=$("#libidoNote").value.trim();if(!date)return;
+  const arr=await get("libidoEntries")||[];arr.push({date,level,note});await set("libidoEntries",arr);await renderLibido();toast("Kişisel kayıt saklandı ♡");return;
  }
  if(a==="journal"){setTab("notes");return}
  if(a==="calendar"){setTab("calendar");return}
@@ -107,6 +130,8 @@ document.addEventListener("click",async e=>{
  const edit=e.target.closest("[data-edit-note]");if(edit){await action("editNote",{dataset:{index:edit.dataset.editNote}});return}
  const delEvent=e.target.closest("[data-delete-event]");if(delEvent){const events=await get("calendarEvents")||{},day=delEvent.dataset.date;events[day].splice(+delEvent.dataset.deleteEvent,1);if(!events[day].length)delete events[day];await set("calendarEvents",events);await renderCalendar();toast("Etkinlik silindi");return}
  const del=e.target.closest("[data-delete]");if(del){const arr=await get(del.dataset.delete)||[];arr.splice(+del.dataset.index,1);await set(del.dataset.delete,arr);await render();toast("Kayıt silindi");return}
+ const dp=e.target.closest("[data-delete-period]");if(dp){const d=await get("periodData")||{starts:[]};d.starts=(d.starts||[]).filter(x=>x!==dp.dataset.deletePeriod);await set("periodData",d);await renderPeriod();toast("Kayıt silindi");return}
+ const dl=e.target.closest("[data-delete-libido]");if(dl){const a=await get("libidoEntries")||[];a.splice(+dl.dataset.deleteLibido,1);await set("libidoEntries",a);await renderLibido();toast("Kayıt silindi");return}
  const day=e.target.closest("[data-day]");if(day){selectedCalendarDay=day.dataset.day;await renderCalendar();return}
 });
 $("#profileShortcut").onclick=()=>setTab("profile");

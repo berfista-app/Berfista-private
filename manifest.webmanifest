@@ -1,4 +1,24 @@
 {
- "name":"Berfista - Berfin'in Küçük Dünyası","short_name":"Berfista","lang":"tr","start_url":"./?v=5","scope":"./","display":"standalone","background_color":"#fff0f6","theme_color":"#fff0f6",
- "icons":[{"src":"icon-180-v3.png","sizes":"180x180","type":"image/png","purpose":"any"},{"src":"icon-512-v3.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]
+  "name": "Berfista - Berfin'in Küçük Dünyası",
+  "short_name": "Berfista",
+  "lang": "tr",
+  "start_url": "./?v=6",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fff0f6",
+  "theme_color": "#fff0f6",
+  "icons": [
+    {
+      "src": "icon-180-v6.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512-v6.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }

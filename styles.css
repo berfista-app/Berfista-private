@@ -94,3 +94,15 @@ body{background-color:#fff8fc;background-image:linear-gradient(#fff8fcdd,#fff8fc
 @media(min-width:560px){.bw-style-grid,.bw-makeup-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bw-style-card>img,.bw-makeup-card>img{height:190px}}
 
 .shared-panel>#sharedStatus{grid-column:1/-1;margin:2px 3px 0;text-align:center}
+
+/* Live fashion & beauty trend feed */
+.bw-live-trends{margin-top:16px;border-color:#d9c3ed55;background:linear-gradient(145deg,#3a3155,#27243f)}
+.bw-trend-heading h3{margin:0 0 5px}.bw-trend-heading small{font-size:9px;color:#cbb9dc}
+.bw-trend-list{display:grid;grid-template-columns:1fr;gap:10px;margin-top:13px}
+.bw-trend-item{display:flex;gap:11px;align-items:center;padding:9px;border:1px solid #ffffff20;border-radius:14px;background:#ffffff0b;color:#fff;text-decoration:none;min-width:0}
+.bw-trend-item img{width:88px;height:88px;flex:none;object-fit:cover;border-radius:10px;background:#4a405f}
+.bw-trend-item span{display:flex;flex-direction:column;gap:6px;min-width:0}
+.bw-trend-item small{font-size:8px;color:#cbb9dc;line-height:1.35}
+.bw-trend-item b{font-size:11px;line-height:1.45;color:#fff2eb}
+.bw-trend-item em{font-style:normal;font-size:9px;color:#f1cfae}
+@media(min-width:560px){.bw-trend-list{grid-template-columns:repeat(2,minmax(0,1fr))}}

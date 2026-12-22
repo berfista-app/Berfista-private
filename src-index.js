@@ -78,7 +78,10 @@ async function ensureSchema(env) {
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_couple_tasks_pair ON couple_tasks(pair_id,created_at)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS couple_evidence (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, pair_id TEXT NOT NULL, submitted_by TEXT NOT NULL, object_key TEXT NOT NULL, mime_type TEXT NOT NULL, file_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT)`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_couple_evidence_pair ON couple_evidence(pair_id,created_at)`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS couple_score_events (id TEXT PRIMARY KEY, pair_id TEXT NOT NULL, user_id TEXT NOT NULL, task_id TEXT NOT NULL, points INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(task_id,user_id))`)
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS couple_score_events (id TEXT PRIMARY KEY, pair_id TEXT NOT NULL, user_id TEXT NOT NULL, task_id TEXT NOT NULL, points INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(task_id,user_id))`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS couple_content (id TEXT PRIMARY KEY, pair_id TEXT NOT NULL, created_by TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', meta TEXT NOT NULL DEFAULT '{}', unlock_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS couple_assets (id TEXT PRIMARY KEY, pair_id TEXT NOT NULL, created_by TEXT NOT NULL, object_key TEXT NOT NULL, mime_type TEXT NOT NULL, file_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_couple_content_pair_kind ON couple_content(pair_id,kind,created_at)`)
   ]);
 }
 
@@ -220,8 +223,10 @@ export default {
     if (request.method === "GET" && url.pathname === "/api/couple/tasks") {
       const tasks = await env.DB.prepare("SELECT t.*, (SELECT COUNT(*) FROM couple_evidence e WHERE e.task_id=t.id) AS evidence_count FROM couple_tasks t WHERE t.pair_id=? ORDER BY t.created_at DESC LIMIT 100").bind(user.pair_id).all();
       const scores = await env.DB.prepare("SELECT u.id,u.username,COALESCE(SUM(s.points),0) AS points FROM users u LEFT JOIN couple_score_events s ON s.user_id=u.id AND s.pair_id=u.pair_id WHERE u.pair_id=? GROUP BY u.id,u.username ORDER BY points DESC").bind(user.pair_id).all();
+      const monthly=await env.DB.prepare("SELECT u.id,u.username,COALESCE(SUM(s.points),0) AS points FROM users u LEFT JOIN couple_score_events s ON s.user_id=u.id AND s.pair_id=u.pair_id AND substr(s.created_at,1,7)=strftime('%Y-%m','now') WHERE u.pair_id=? GROUP BY u.id,u.username ORDER BY points DESC").bind(user.pair_id).all();
+      const archive=await env.DB.prepare("SELECT substr(s.created_at,1,7) AS month,u.username,SUM(s.points) AS points FROM couple_score_events s JOIN users u ON u.id=s.user_id WHERE s.pair_id=? GROUP BY month,u.id ORDER BY month DESC,points DESC LIMIT 24").bind(user.pair_id).all();
       const evidence = await env.DB.prepare("SELECT e.id,e.task_id,e.submitted_by,e.file_name,e.mime_type,e.status,e.created_at,u.username FROM couple_evidence e JOIN users u ON u.id=e.submitted_by WHERE e.pair_id=? ORDER BY e.created_at DESC LIMIT 100").bind(user.pair_id).all();
-      return jsonResponse({tasks:tasks.results||[],scores:scores.results||[],evidence:evidence.results||[]});
+      return jsonResponse({tasks:tasks.results||[],scores:scores.results||[],monthly:monthly.results||[],archive:archive.results||[],evidence:evidence.results||[]});
     }
     if (request.method === "POST" && url.pathname === "/api/couple/tasks") {
       const body=await json(request), title=String(body.title||"").trim(), description=String(body.description||"").trim();
@@ -265,6 +270,55 @@ export default {
       const id=url.pathname.split("/").pop(), item=await env.DB.prepare("SELECT object_key,mime_type,file_name FROM couple_evidence WHERE id=? AND pair_id=?").bind(id,user.pair_id).first();
       if(!item)return jsonResponse({error:"Dosya bulunamadı."},404); const object=await env.MEDIA.get(item.object_key); if(!object)return jsonResponse({error:"Dosya R2 üzerinde bulunamadı."},404);
       return new Response(object.body,{headers:{"Content-Type":item.mime_type,"Content-Disposition":`inline; filename*=UTF-8''${encodeURIComponent(item.file_name)}`,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+    }
+
+    // Private couple image storage for the shared wardrobe (R2).
+    if (request.method === "POST" && url.pathname === "/api/couple/asset") {
+      if(!env.MEDIA)return jsonResponse({error:"R2 MEDIA bağlantısı yok."},503);
+      const mime=(request.headers.get("Content-Type")||"").split(";")[0].toLowerCase();
+      if(!["image/jpeg","image/png","image/webp"].includes(mime))return jsonResponse({error:"Yalnızca JPG, PNG veya WebP fotoğraf yüklenebilir."},415);
+      const bytes=await request.arrayBuffer();if(bytes.byteLength<1||bytes.byteLength>3*1024*1024)return jsonResponse({error:"Fotoğraf 3 MB sınırını aşmamalı."},413);
+      const id=randomId(),ext=mime==="image/png"?"png":mime==="image/webp"?"webp":"jpg",key=`${user.pair_id}/wardrobe/${id}.${ext}`;
+      await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"}});
+      await env.DB.prepare("INSERT INTO couple_assets(id,pair_id,created_by,object_key,mime_type,file_name) VALUES(?,?,?,?,?,?)").bind(id,user.pair_id,user.id,key,mime,`wardrobe-${id}.${ext}`).run();
+      return jsonResponse({ok:true,id},201);
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/api/couple/asset/")) {
+      if(!env.MEDIA)return jsonResponse({error:"R2 bağlantısı yok."},503);
+      const id=url.pathname.split("/").pop(),asset=await env.DB.prepare("SELECT object_key,mime_type FROM couple_assets WHERE id=? AND pair_id=?").bind(id,user.pair_id).first();
+      if(!asset)return jsonResponse({error:"Fotoğraf bulunamadı."},404);const obj=await env.MEDIA.get(asset.object_key);if(!obj)return jsonResponse({error:"Fotoğraf bulunamadı."},404);
+      return new Response(obj.body,{headers:{"Content-Type":asset.mime_type,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+    }
+
+    // Shared couple modules: letters, wardrobe, games, events, beauty profile and moods.
+    if (url.pathname === "/api/couple/content" && request.method === "GET") {
+      const kind=String(url.searchParams.get("kind")||"");
+      const allowed=["letter","wardrobe","game","event","beauty","mood"];
+      if(!allowed.includes(kind)) return jsonResponse({error:"Geçersiz bölüm."},400);
+      const rows=await env.DB.prepare("SELECT id,created_by,kind,title,CASE WHEN kind='letter' AND unlock_at IS NOT NULL AND unlock_at>? THEN '' ELSE body END AS body,meta,unlock_at,created_at,updated_at FROM couple_content WHERE pair_id=? AND kind=? ORDER BY created_at DESC LIMIT 200").bind(new Date().toISOString(),user.pair_id,kind).all();
+      const now=Date.now(); const items=(rows.results||[]).map(x=>({...x,locked:x.kind==="letter"&&x.unlock_at&&new Date(x.unlock_at).getTime()>now,meta:JSON.parse(x.meta||"{}")}));
+      return jsonResponse({items});
+    }
+    if (url.pathname === "/api/couple/content" && request.method === "POST") {
+      const b=await json(request),kind=String(b.kind||""),title=String(b.title||"").trim(),body=String(b.body||"").trim();
+      if(!["letter","wardrobe","game","event","beauty","mood"].includes(kind))return jsonResponse({error:"Geçersiz bölüm."},400);
+      if(title.length<1||title.length>120||body.length>12000)return jsonResponse({error:"Başlık veya içerik sınırı aşıldı."},400);
+      let unlock=null;if(kind==="letter"){
+        let envelope;try{envelope=JSON.parse(body);}catch{return jsonResponse({error:"Mektup yalnızca şifreli biçimde saklanabilir."},400);}
+        if(envelope?.v!==1||typeof envelope.ciphertext!=="string"||typeof envelope.salt!=="string"||typeof envelope.iv!=="string"||envelope.ciphertext.length>10000)return jsonResponse({error:"Geçersiz şifreli mektup biçimi."},400);
+        if(!b.unlock_at)return jsonResponse({error:"Mektup açılma tarihi zorunludur."},400);
+        const d=new Date(b.unlock_at);if(!Number.isFinite(d.getTime()))return jsonResponse({error:"Açılma tarihi geçersiz."},400);if(d.getTime()<=Date.now())return jsonResponse({error:"Mektubun açılma tarihi gelecekte olmalı."},400);unlock=d.toISOString();
+      }
+      const id=randomId(),meta=JSON.stringify(b.meta&&typeof b.meta==="object"?b.meta:{});
+      await env.DB.prepare("INSERT INTO couple_content(id,pair_id,created_by,kind,title,body,meta,unlock_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,user.pair_id,user.id,kind,title,body,meta,unlock).run();
+      const partner=await env.DB.prepare("SELECT id FROM users WHERE pair_id=? AND id!=? LIMIT 1").bind(user.pair_id,user.id).first();
+      if(partner)await env.DB.prepare("INSERT INTO notifications(id,sender_id,recipient_id,notification_type,message) VALUES(?,?,?,?,?)").bind(randomId(),user.id,partner.id,"couple_content",kind==="letter"?"Sana geleceğe bırakılmış bir mektup var. 💌":`Ortak alanınıza yeni bir ${kind} kaydı eklendi. 💗`).run();
+      return jsonResponse({ok:true,id},201);
+    }
+    if (url.pathname.startsWith("/api/couple/content/") && request.method === "DELETE") {
+      const id=url.pathname.split("/").pop();const row=await env.DB.prepare("SELECT id FROM couple_content WHERE id=? AND pair_id=?").bind(id,user.pair_id).first();
+      if(!row)return jsonResponse({error:"Kayıt bulunamadı."},404);
+      await env.DB.prepare("DELETE FROM couple_content WHERE id=? AND pair_id=?").bind(id,user.pair_id).run();return jsonResponse({ok:true});
     }
 
     if (request.method === "GET" && url.pathname === "/api/world/news") {

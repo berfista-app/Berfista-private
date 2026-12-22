@@ -73,6 +73,12 @@ async function ensureSchema(env) {
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_id, created_at)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, subscription_data TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id)`)
+    ,env.DB.prepare(`CREATE TABLE IF NOT EXISTS couple_settings (pair_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS couple_tasks (id TEXT PRIMARY KEY, pair_id TEXT NOT NULL, created_by TEXT NOT NULL, assigned_to TEXT, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', points INTEGER NOT NULL DEFAULT 10, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, approved_at TEXT)`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_couple_tasks_pair ON couple_tasks(pair_id,created_at)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS couple_evidence (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, pair_id TEXT NOT NULL, submitted_by TEXT NOT NULL, object_key TEXT NOT NULL, mime_type TEXT NOT NULL, file_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT)`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_couple_evidence_pair ON couple_evidence(pair_id,created_at)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS couple_score_events (id TEXT PRIMARY KEY, pair_id TEXT NOT NULL, user_id TEXT NOT NULL, task_id TEXT NOT NULL, points INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(task_id,user_id))`)
   ]);
 }
 
@@ -197,6 +203,70 @@ export default {
       return jsonResponse({ok:true,sent});
     }
     if (request.method === "GET" && url.pathname === "/api/me") return jsonResponse({ id: user.id, username: user.username, pair_id: user.pair_id });
+    if (request.method === "GET" && url.pathname === "/api/couple-space") {
+      const row = await env.DB.prepare("SELECT data, updated_at FROM couple_settings WHERE pair_id = ?").bind(user.pair_id).first();
+      return jsonResponse(row ? { ...JSON.parse(row.data), updated_at: row.updated_at } : { target_title: "Bir sonraki güzel günümüz", target_at: "", mert_avatar: "🧑🏻‍🚀", berfin_avatar: "👩🏻‍🚀", theme: "galaxy" });
+    }
+    if (request.method === "POST" && url.pathname === "/api/couple-space") {
+      const body = await json(request);
+      const data = { target_title: String(body.target_title || "Bir sonraki güzel günümüz").slice(0,80), target_at: String(body.target_at || ""), mert_avatar: String(body.mert_avatar || "🧑🏻‍🚀").slice(0,16), berfin_avatar: String(body.berfin_avatar || "👩🏻‍🚀").slice(0,16), theme: "galaxy" };
+      if (data.target_at && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(data.target_at)) return jsonResponse({ error: "Geri sayım tarihi geçersiz." }, 400);
+      await env.DB.prepare("INSERT INTO couple_settings (pair_id,data,updated_by) VALUES (?,?,?) ON CONFLICT(pair_id) DO UPDATE SET data=excluded.data, updated_by=excluded.updated_by, updated_at=CURRENT_TIMESTAMP").bind(user.pair_id, JSON.stringify(data), user.id).run();
+      const partner = await env.DB.prepare("SELECT id FROM users WHERE pair_id = ? AND id != ? LIMIT 1").bind(user.pair_id, user.id).first();
+      if (partner) await env.DB.prepare("INSERT INTO notifications (id,sender_id,recipient_id,notification_type,message) VALUES (?,?,?,?,?)").bind(randomId(), user.id, partner.id, "couple_space", "Ortak dünyanızın geri sayım/avatarlari güncellendi. ✨").run();
+      return jsonResponse({ ok: true, ...data });
+    }
+    // Private couple tasks and evidence stored in the private R2 bucket.
+    if (request.method === "GET" && url.pathname === "/api/couple/tasks") {
+      const tasks = await env.DB.prepare("SELECT t.*, (SELECT COUNT(*) FROM couple_evidence e WHERE e.task_id=t.id) AS evidence_count FROM couple_tasks t WHERE t.pair_id=? ORDER BY t.created_at DESC LIMIT 100").bind(user.pair_id).all();
+      const scores = await env.DB.prepare("SELECT u.id,u.username,COALESCE(SUM(s.points),0) AS points FROM users u LEFT JOIN couple_score_events s ON s.user_id=u.id AND s.pair_id=u.pair_id WHERE u.pair_id=? GROUP BY u.id,u.username ORDER BY points DESC").bind(user.pair_id).all();
+      const evidence = await env.DB.prepare("SELECT e.id,e.task_id,e.submitted_by,e.file_name,e.mime_type,e.status,e.created_at,u.username FROM couple_evidence e JOIN users u ON u.id=e.submitted_by WHERE e.pair_id=? ORDER BY e.created_at DESC LIMIT 100").bind(user.pair_id).all();
+      return jsonResponse({tasks:tasks.results||[],scores:scores.results||[],evidence:evidence.results||[]});
+    }
+    if (request.method === "POST" && url.pathname === "/api/couple/tasks") {
+      const body=await json(request), title=String(body.title||"").trim(), description=String(body.description||"").trim();
+      const points=Math.max(5,Math.min(100,Math.floor(Number(body.points)||10)));
+      if(title.length<3||title.length>100||description.length>500) return jsonResponse({error:"Görev başlığı 3–100, açıklama en fazla 500 karakter olmalı."},400);
+      let assigned=null;
+      if(body.assigned_to==="me") assigned=user.id;
+      if(body.assigned_to==="partner") { const partner=await env.DB.prepare("SELECT id FROM users WHERE pair_id=? AND id!=? LIMIT 1").bind(user.pair_id,user.id).first(); assigned=partner?.id||null; }
+      const id=randomId();
+      await env.DB.prepare("INSERT INTO couple_tasks(id,pair_id,created_by,assigned_to,title,description,points) VALUES(?,?,?,?,?,?,?)").bind(id,user.pair_id,user.id,assigned,title,description,points).run();
+      return jsonResponse({ok:true,id},201);
+    }
+    if (request.method === "POST" && url.pathname === "/api/couple/evidence") {
+      if(!env.MEDIA) return jsonResponse({error:"R2 MEDIA bağlantısı bulunamadı."},503);
+      const body=await json(request), task=await env.DB.prepare("SELECT id,status,assigned_to FROM couple_tasks WHERE id=? AND pair_id=?").bind(String(body.task_id||""),user.pair_id).first();
+      if(!task||task.status!=="open"||(task.assigned_to&&task.assigned_to!==user.id)) return jsonResponse({error:"Görev bulunamadı, kapalı veya başka kişiye atanmış."},404);
+      const mime=String(body.mime_type||""), name=String(body.file_name||"kanıt");
+      if(!["image/jpeg","image/png","image/webp","video/mp4","video/quicktime"].includes(mime)) return jsonResponse({error:"JPG, PNG, WebP, MP4 veya MOV dosyası seç."},400);
+      const b64=String(body.data_base64||"").replace(/^data:[^;]+;base64,/,"");
+      if(!b64||b64.length>7_000_000) return jsonResponse({error:"Dosya boş veya 5 MB sınırını aşıyor."},413);
+      let bytes; try{const bin=atob(b64);bytes=Uint8Array.from(bin,c=>c.charCodeAt(0));}catch{return jsonResponse({error:"Dosya okunamadı."},400);}
+      if(bytes.byteLength>5*1024*1024)return jsonResponse({error:"Dosya en fazla 5 MB olabilir."},413);
+      const key=`${user.pair_id}/${task.id}/${randomId()}`; await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime}});
+      const id=randomId(); await env.DB.prepare("INSERT INTO couple_evidence(id,task_id,pair_id,submitted_by,object_key,mime_type,file_name) VALUES(?,?,?,?,?,?,?)").bind(id,task.id,user.pair_id,user.id,key,mime,name.slice(0,120)).run();
+      const partner=await env.DB.prepare("SELECT id FROM users WHERE pair_id=? AND id!=? LIMIT 1").bind(user.pair_id,user.id).first();
+      if(partner)await env.DB.prepare("INSERT INTO notifications(id,sender_id,recipient_id,notification_type,message) VALUES(?,?,?,?,?)").bind(randomId(),user.id,partner.id,"task_evidence","Yeni görev kanıtı onayını bekliyor. 📸").run();
+      return jsonResponse({ok:true,id,status:"pending"},201);
+    }
+    if (request.method === "POST" && url.pathname === "/api/couple/evidence/review") {
+      const body=await json(request), evidence=await env.DB.prepare("SELECT e.*,t.points FROM couple_evidence e JOIN couple_tasks t ON t.id=e.task_id WHERE e.id=? AND e.pair_id=?").bind(String(body.evidence_id||""),user.pair_id).first();
+      if(!evidence||evidence.status!=="pending"||evidence.submitted_by===user.id)return jsonResponse({error:"Bu kanıtı inceleme yetkin yok veya daha önce incelendi."},403);
+      const approve=body.approve===true, status=approve?"approved":"rejected";
+      await env.DB.prepare("UPDATE couple_evidence SET status=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(status,evidence.id).run();
+      if(approve){await env.DB.prepare("INSERT OR IGNORE INTO couple_score_events(id,pair_id,user_id,task_id,points) VALUES(?,?,?,?,?)").bind(randomId(),user.pair_id,evidence.submitted_by,evidence.task_id,evidence.points).run();await env.DB.prepare("UPDATE couple_tasks SET status='completed',approved_at=CURRENT_TIMESTAMP WHERE id=?").bind(evidence.task_id).run();}
+      const partner=await env.DB.prepare("SELECT id FROM users WHERE pair_id=? AND id=?").bind(user.pair_id,evidence.submitted_by).first();
+      if(partner)await env.DB.prepare("INSERT INTO notifications(id,sender_id,recipient_id,notification_type,message) VALUES(?,?,?,?,?)").bind(randomId(),user.id,partner.id,"task_review",approve?`Görevin onaylandı! +${evidence.points} puan 🏆`:"Görev kanıtın reddedildi; yeniden deneyebilirsin.").run();
+      return jsonResponse({ok:true,status});
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/api/couple/media/")) {
+      if(!env.MEDIA)return jsonResponse({error:"R2 bağlantısı yok."},503);
+      const id=url.pathname.split("/").pop(), item=await env.DB.prepare("SELECT object_key,mime_type,file_name FROM couple_evidence WHERE id=? AND pair_id=?").bind(id,user.pair_id).first();
+      if(!item)return jsonResponse({error:"Dosya bulunamadı."},404); const object=await env.MEDIA.get(item.object_key); if(!object)return jsonResponse({error:"Dosya R2 üzerinde bulunamadı."},404);
+      return new Response(object.body,{headers:{"Content-Type":item.mime_type,"Content-Disposition":`inline; filename*=UTF-8''${encodeURIComponent(item.file_name)}`,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+    }
+
     if (request.method === "GET" && url.pathname === "/api/world/news") {
       try {
         const feed = await fetch("https://www.aa.com.tr/tr/rss/default?cat=guncel", { headers: { "User-Agent": "BERFISTA/1.0" }, cf: { cacheTtl: 300, cacheEverything: true } });

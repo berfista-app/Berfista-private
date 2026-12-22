@@ -75,7 +75,7 @@ async function render(){
   <section class="slap-card hug-card"><div class="slap-copy"><strong>Sana sımsıkı sarılıyorum 🫂</strong><small>Bu buton yalnızca bu telefonda tatlı bir sarılma animasyonu oynatır.</small></div><button class="slap-button hug-button" data-action="hug">Sarıl bana 🫂</button><div class="slap-fx" id="slapFX" aria-live="polite"><span class="slap-hand">🫂</span><strong class="slap-message"></strong></div></section>
   <div class="section-head"><div><h3>Mert'e söylemek istediklerim 💌</h3><p class="muted">İçinden geçeni seç, küçük bir mesajın olsun.</p></div><span class="pill">Kısayollar</span></div>
   <section class="quick-love-panel"><button class="quick-love-button quick-slap" data-action="quickMessage" data-message="Bir popo şaplağı istiyorum 🙈" data-emoji="🙈"><span>🙈</span><b>Popoma şaplak at</b><small>Şakacı bir istek</small></button><button class="quick-love-button quick-mert-slap" data-action="mertSlap"><span>🖐️</span><b>Mert'e şaplak at</b><small>Şakacı bir tepki ver 😄</small></button><button class="quick-love-button quick-love" data-action="quickMessage" data-message="Beni sev, biraz ilgi istiyorum ❤️" data-emoji="❤️"><span>❤️</span><b>Beni sev</b><small>Biraz sevgi gönder</small></button><button class="quick-love-button quick-money" data-action="quickMessage" data-message="Para lazım 💸" data-emoji="💸"><span>💸</span><b>Para lazım</b><small>Küçük bir destek isteği</small></button><button class="quick-love-button quick-bored" data-action="quickMessage" data-message="Canım sıkıldı, benimle ilgilenir misin? 🥺" data-emoji="🥺"><span>🥺</span><b>Canım sıkıldı</b><small>Birlikte vakit geçirelim</small></button></section>
-  <div class="mert-slap-fx" id="mertSlapFX" aria-live="polite"><span class="mert-slap-emoji">🖐️</span><strong class="mert-slap-message"></strong></div><p class="quick-love-note">Bu kısayollar çevrimdışı çalışır ve seçtiğin mesajı yalnızca bu telefonda kaydeder; Mert'e bildirim veya mesaj göndermez.</p>
+  <div class="mert-slap-fx" id="mertSlapFX" aria-live="polite"><span class="mert-slap-emoji">🖐️</span><strong class="mert-slap-message"></strong></div><p class="quick-love-note">Bu kısayollar seçtiğin isteği karşı telefona bildirim olarak gönderir. 💗</p>
   <div class="section-head"><h3>Bugünün küçük hedefleri</h3><span class="pill">my day</span></div><div class="grid">${tile("💧","Su takibim",`${water.count}/${water.goal} bardak`,`water`)}${tile("🌸","Ruh halim",mood[today()]||"Bugün nasıl hissediyorsun?","mood")}${tile("💗","Mert'e puanım","Bugünü değerlendir","love")}${tile("🌙","Uyku takibim","Uyku saatlerini kaydet","sleep")}${tile("🩷","Regl takvimim","Tarih ve tahmini sonraki dönem","period")}${tile("🌷","Kendime özel","Libido günlüğüm · 1–5 seviye","libido")}${tile("🐱","Evcil hayvanım","Kedini sev, besle ve oyun oyna","cat")}</div>
   <div class="section-head"><h3>Benim dünyam</h3><span class="pill">explore</span></div><div class="grid">${tile("🎬","Film & diziler","İzleme listem","watch")}${tile("📚","Kitaplarım","Okuma takibi","books")}${tile("📔","Günlüğüm","Anılarını sakla","journal")}${tile("🗓️","Takvimim","Özel günler ve notlar","calendar")}${tile("🧴","Bakım rutinim","Cilt & makyaj","care")}${tile("👗","Kombinlerim","Kıyafet arşivi","outfits")}</div>`;
 
@@ -144,16 +144,13 @@ async function renderLibido(){
  $("#view").innerHTML=`<h2>Kendime özel 🌷</h2><p class="muted">Libido günlüğü: İsteğe bağlı kişisel kayıt. Yalnızca bu cihazda saklanır.</p><section class="panel"><label>Tarih</label><input id="libidoDate" type="date" value="${today()}"/><label>Seviye (1–5)</label><select id="libidoLevel"><option value="1">1 · Çok düşük</option><option value="2">2 · Düşük</option><option value="3" selected>3 · Orta</option><option value="4">4 · Yüksek</option><option value="5">5 · Çok yüksek</option></select><label>İsteğe bağlı not</label><textarea id="libidoNote" placeholder="Not eklemek istersen..."></textarea><button class="primary full" data-action="saveLibido">Kaydet ♡</button></section><div class="section-head"><h3>Geçmişim</h3></div><section class="panel">${items}</section>`;
 }
 async function action(a,el){
- if(a==="makeInvite"){await createInviteCode();return;}
-if(a==="enablePush"){
-  try {
-    await enablePushNotifications();
-  } catch(e) {
-    console.error("BERFISTA Push Hatası:", e);
-    toast(e.message || "Bildirim kurulamadı.");
-  }
+ if(a==="enablePush"){
+  try { await enablePushNotifications(); }
+  catch(e) { console.error("BERFISTA push setup:",e); toast(e.message||"Bildirim kurulumu başarısız oldu."); }
   return;
-} if(a==="sharedButton"){
+ }
+ if(a==="makeInvite"){await createInviteCode();return;}
+ if(a==="sharedButton"){
    const key=el.dataset.key;
    try { const row=await api('/api/buttons',{method:'POST',body:JSON.stringify({button_key:key})});
      const node=document.querySelector(`[data-count="${key}"]`); if(node)node.textContent=String(row.count||0);
@@ -165,12 +162,16 @@ if(a==="enablePush"){
  }
 
  if(a==="hug"){
+  try { await api('/api/buttons',{method:'POST',body:JSON.stringify({button_key:'hug'})}); }
+  catch(e){toast(e.message||'Bildirim gönderilemedi. İnternet ve eşleşmeyi kontrol et.');}
   const fx=$("#slapFX"),messages=["Sana kocaman sarıldım! 💗","Sımsıkı, hiç bırakmadan... 🥹","Kalpten kalbe bir sarılma. ♡","Biraz daha sarılalım mı? 🌷"];
   if(fx){const msg=fx.querySelector(".slap-message");msg.textContent=messages[Math.floor(Math.random()*messages.length)];fx.classList.remove("play");void fx.offsetWidth;fx.classList.add("play");}
   if(navigator.vibrate)navigator.vibrate([35,45,35]);
   return;
  }
  if(a==="mertSlap"){
+  try { await api('/api/buttons',{method:'POST',body:JSON.stringify({button_key:'mert_slap'})}); }
+  catch(e){toast(e.message||'Bildirim gönderilemedi. İnternet ve eşleşmeyi kontrol et.');}
   const fx=$("#mertSlapFX"),messages=["Mert şaşkınlıkla arkasına baktı! 😳","Şaplak efekti geldi: pat! 🙈","Mert gülerek kaçtı! 😂","Bir tane de kahkaha eşliğinde! 💗","Mert: Tamam tamam, barışalım mı? 🥹"];
   if(fx){const msg=fx.querySelector(".mert-slap-message");msg.textContent=messages[Math.floor(Math.random()*messages.length)];fx.classList.remove("play");void fx.offsetWidth;fx.classList.add("play");}
   const log=await get("quickMessageLog")||[];log.unshift({message:"Mert'e şakacı şaplak atıldı 🙈",emoji:"🖐️",at:new Date().toISOString()});await set("quickMessageLog",log.slice(0,100));
@@ -178,6 +179,9 @@ if(a==="enablePush"){
  }
  if(a==="quickMessage"){
   const message=el.dataset.message||"Sana küçük bir mesajım var ♡",emoji=el.dataset.emoji||"💌";
+  const key=message.includes("Bir popo")?"quick_slap":message.includes("Beni sev")?"quick_love":message.includes("Para lazım")?"money":"bored";
+  try { await api('/api/buttons',{method:'POST',body:JSON.stringify({button_key:key})}); }
+  catch(e){toast(e.message||'Bildirim gönderilemedi. İnternet ve eşleşmeyi kontrol et.');}
   const reactions = message.includes("Bir popo")
    ? ["Mert utangaçça gülümsedi 🙈💗","Mert: Şakacı seni! 😂","Kocaman bir kahkaha ve kalp gönderildi 💞"]
    : message.includes("Beni sev")

@@ -222,7 +222,7 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/push/subscribe") {
       const body=await json(request); const sub=body.subscription;
       if(!sub||typeof sub.endpoint!=="string"||!sub.endpoint.startsWith("https://")||!sub.keys?.p256dh||!sub.keys?.auth) return jsonResponse({error:"Geçersiz bildirim aboneliği."},400);
-      await env.DB.prepare("INSERT INTO push_subscriptions (id,user_id,endpoint,p256dh,auth) VALUES (?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth").bind(randomId(),user.id,sub.endpoint,sub.keys.p256dh,sub.keys.auth).run();
+      await env.DB.prepare("INSERT INTO push_subscriptions (id,user_id,endpoint,subscription_data,p256dh,auth) VALUES (?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,subscription_data=excluded.subscription_data,p256dh=excluded.p256dh,auth=excluded.auth").bind(randomId(),user.id,sub.endpoint,JSON.stringify(sub),sub.keys.p256dh,sub.keys.auth).run();
       return jsonResponse({ok:true});
     }
     if (request.method === "POST" && url.pathname === "/api/push/test") {

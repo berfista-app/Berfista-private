@@ -70,7 +70,9 @@ async function ensureSchema(env) {
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS private_records (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, record_type TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, recipient_id TEXT NOT NULL, notification_type TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, read_at TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS button_counts (pair_id TEXT NOT NULL, button_key TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(pair_id, button_key))`),
-    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_id, created_at)`)
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_id, created_at)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id)`)
   ]);
 }
 
@@ -80,130 +82,80 @@ async function json(request) {
 function jsonResponse(data, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 }
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    try { await ensureSchema(env); } catch (error) { return new Response("BERFISTA veritabanı hazırlanamadı: " + (error?.message || "DB bağlantısını kontrol edin"), { status: 500 }); }
-    if (request.method === "GET" && url.pathname === "/__login") return loginPage();
 
-    if (request.method === "POST" && url.pathname === "/__login") {
-      const origin = request.headers.get("Origin");
-      if (origin && origin !== url.origin) return new Response("Forbidden", { status: 403 });
-      const form = await request.formData();
-      const username = String(form.get("username") || "").trim().toLowerCase();
-      const password = String(form.get("password") || "");
-      let user = null;
-      if (username === "mert") user = await ensureMert(env, password);
-      else user = await env.DB.prepare("SELECT id, username, password_hash, password_salt, pair_id FROM users WHERE username = ?").bind(username).first();
-      if (!user || !user.password_hash || await passwordHash(password, user.password_salt) !== user.password_hash) return loginPage("Kullanıcı adı veya parola hatalı.");
-      return new Response(null, { status: 303, headers: { "Location": "/", "Set-Cookie": await setSession(user, env), "Cache-Control": "no-store" } });
-    }
-
-    if (request.method === "GET" && url.pathname === "/__register") {
-      const code = url.searchParams.get("code") || "";
-      return html(`<p>Berfin için davetli hesap oluşturma.</p><form method="POST" action="/__register"><input name="code" value="${code.replace(/[^A-Za-z0-9-]/g, "")}" placeholder="Davet kodu" required><input name="username" value="berfin" placeholder="Kullanıcı adı" required><input name="password" type="password" minlength="10" autocomplete="new-password" placeholder="Kendi parolan (en az 10 karakter)" required><button type="submit">Hesabımı oluştur ♡</button></form>`);
-    }
-
-    if (request.method === "POST" && url.pathname === "/__register") {
-      const form = await request.formData();
-      const code = String(form.get("code") || "").trim().toUpperCase();
-      const username = String(form.get("username") || "berfin").trim().toLowerCase();
-      const password = String(form.get("password") || "");
-      if (!/^[a-z0-9_]{3,20}$/.test(username) || password.length < 10 || !code) return html(`<p class="err">Kullanıcı adı veya parola kurallara uymuyor. Parola en az 10 karakter olmalı.</p><a class="btn" href="/__register">Geri dön</a>`, 400);
-      const codeHash = b64u(await digest(code));
-      const invite = await env.DB.prepare("SELECT id, created_by, expires_at, used_at FROM invitations WHERE code_hash = ?").bind(codeHash).first();
-      if (!invite || invite.used_at || new Date(invite.expires_at).getTime() < Date.now()) return html(`<p class="err">Davet kodu geçersiz, kullanılmış veya süresi dolmuş.</p><a class="btn" href="/__register">Tekrar dene</a>`, 400);
-      const exists = await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(username).first();
-      if (exists) return html(`<p class="err">Bu kullanıcı adı kullanılıyor.</p><a class="btn" href="/__register">Başka ad dene</a>`, 409);
-      const inviter = await env.DB.prepare("SELECT id, pair_id FROM users WHERE id = ?").bind(invite.created_by).first();
-      if (!inviter) return new Response("Davet sahibi bulunamadı", { status: 400 });
-      const pairId = inviter.pair_id || inviter.id;
-      const id = randomId(), salt = randomId(16), hash = await passwordHash(password, salt);
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO users (id, username, password_hash, password_salt, pair_id) VALUES (?, ?, ?, ?, ?)").bind(id, username, hash, salt, pairId),
-        env.DB.prepare("UPDATE users SET pair_id = ? WHERE id = ?").bind(pairId, inviter.id),
-        env.DB.prepare("UPDATE invitations SET used_at = CURRENT_TIMESTAMP WHERE id = ? AND used_at IS NULL").bind(invite.id)
-      ]);
-      const user = { id, username, pair_id: pairId };
-      return new Response(null, { status: 303, headers: { "Location": "/", "Set-Cookie": await setSession(user, env), "Cache-Control": "no-store" } });
-    }
-
-    if (request.method === "POST" && url.pathname === "/__logout") return new Response(null, { status: 303, headers: { "Location": "/__login", "Set-Cookie": cookie("", 0) } });
-
-    const user = await currentUser(request, env);
-    if (request.method === "GET" && url.pathname === "/__login") return loginPage();
-    if (!user) {
-      if (request.method === "GET" || request.method === "HEAD") return loginPage();
-      return jsonResponse({ error: "Oturum gerekli" }, 401);
-    }
-
-    if (request.method === "GET" && url.pathname === "/api/me") return jsonResponse({ id: user.id, username: user.username, pair_id: user.pair_id });
-
-    if (request.method === "POST" && url.pathname === "/api/invite") {
-      if (user.username !== "mert") return jsonResponse({ error: "Davet kodunu yalnızca Mert oluşturabilir." }, 403);
-      const code = randomId(6).replace(/[-_]/g, "X").toUpperCase().slice(0, 8);
-      const id = randomId(), codeHash = b64u(await digest(code));
-      const expires = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
-      await env.DB.prepare("INSERT INTO invitations (id, code_hash, created_by, expires_at) VALUES (?, ?, ?, ?)").bind(id, codeHash, user.id, expires).run();
-      return jsonResponse({ code, registration_url: `${url.origin}/__register?code=${code}`, expires_at: expires });
-    }
-
-    if (request.method === "GET" && url.pathname === "/api/records") {
-      const type = url.searchParams.get("type");
-      const q = type
-        ? env.DB.prepare("SELECT id, record_type, data, created_at, updated_at FROM private_records WHERE user_id = ? AND record_type = ? ORDER BY created_at DESC").bind(user.id, type)
-        : env.DB.prepare("SELECT id, record_type, data, created_at, updated_at FROM private_records WHERE user_id = ? ORDER BY created_at DESC").bind(user.id);
-      const result = await q.all();
-      return jsonResponse(result.results || []);
-    }
-    if (request.method === "POST" && url.pathname === "/api/records") {
-      const body = await json(request);
-      const type = String(body.record_type || "");
-      if (!/^[a-z_]{2,40}$/.test(type) || body.data === undefined) return jsonResponse({ error: "Geçersiz kayıt" }, 400);
-      if ((type === "period" || type === "libido") && user.username !== "berfin") return jsonResponse({ error: "Bu alan yalnızca Berfin'e açıktır." }, 403);
-      const id = randomId();
-      await env.DB.prepare("INSERT INTO private_records (id, user_id, record_type, data) VALUES (?, ?, ?, ?)").bind(id, user.id, type, JSON.stringify(body.data)).run();
-      return jsonResponse({ id, ok: true }, 201);
-    }
-
-    if (request.method === "GET" && url.pathname === "/api/counts") {
-      const result = await env.DB.prepare("SELECT button_key, count, updated_at FROM button_counts WHERE pair_id = ? ORDER BY button_key").bind(user.pair_id).all();
-      return jsonResponse(result.results || []);
-    }
-    if (request.method === "POST" && url.pathname === "/api/buttons") {
-      const body = await json(request);
-      const allowedButtons = ["firfir", "hasmetlim", "hug", "quick_love", "quick_slap", "mert_slap", "money", "bored"];
-      if (!allowedButtons.includes(body.button_key)) return jsonResponse({ error: "Geçersiz buton" }, 400);
-      await env.DB.prepare(`INSERT INTO button_counts (pair_id, button_key, count) VALUES (?, ?, 1) ON CONFLICT(pair_id, button_key) DO UPDATE SET count = count + 1, updated_at = CURRENT_TIMESTAMP`).bind(user.pair_id, body.button_key).run();
-      const row = await env.DB.prepare("SELECT button_key, count, updated_at FROM button_counts WHERE pair_id = ? AND button_key = ?").bind(user.pair_id, body.button_key).first();
-      const partner = await env.DB.prepare("SELECT id FROM users WHERE pair_id = ? AND id != ? LIMIT 1").bind(user.pair_id, user.id).first();
-      if (partner) {
-        const labels = { firfir: "Fırfırımı istiyorum 💗", hasmetlim: "Haşmetlimi istiyorum 🥰", hug: "Sana sarılmak istiyor 🫂", quick_love: "Sana sevgisini gönderdi ❤️", quick_slap: "Şakacı bir popo şaplağı istedi 🙈", mert_slap: "Sana şakacı bir şaplak gönderdi 😄", money: "Para lazım dedi 💸", bored: "Canı sıkıldı, birlikte vakit geçirmek istiyor 🥺" };
-        await env.DB.prepare("INSERT INTO notifications (id, sender_id, recipient_id, notification_type, message) VALUES (?, ?, ?, ?, ?)").bind(randomId(), user.id, partner.id, body.button_key, labels[body.button_key]).run();
-      }
-      return jsonResponse(row, 201);
-    }
-
-    if (request.method === "GET" && url.pathname === "/api/notifications") {
-      const result = await env.DB.prepare("SELECT id, sender_id, notification_type, message, created_at, read_at FROM notifications WHERE recipient_id = ? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
-      return jsonResponse(result.results || []);
-    }
-    if (request.method === "POST" && url.pathname === "/api/notifications") {
-      const body = await json(request);
-      const allowed = ["love", "hug", "miss", "slap", "firfir", "hasmetlim", "quick_love", "quick_slap", "mert_slap", "money", "bored"];
-      if (!allowed.includes(body.notification_type) || typeof body.message !== "string" || body.message.length > 240) return jsonResponse({ error: "Geçersiz bildirim" }, 400);
-      const partner = await env.DB.prepare("SELECT id FROM users WHERE pair_id = ? AND id != ? LIMIT 1").bind(user.pair_id, user.id).first();
-      if (!partner) return jsonResponse({ error: "Henüz eşleşmiş bir hesap yok." }, 409);
-      const id = randomId();
-      await env.DB.prepare("INSERT INTO notifications (id, sender_id, recipient_id, notification_type, message) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, partner.id, body.notification_type, body.message).run();
-      return jsonResponse({ id, ok: true }, 201);
-    }
-
-    const response = await env.ASSETS.fetch(request);
-    const headers = new Headers(response.headers);
-    headers.set("Cache-Control", "private, no-store");
-    headers.set("X-Content-Type-Options", "nosniff");
-    headers.set("Referrer-Policy", "same-origin");
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
-  }
-};
+function fromB64u(s) { const v=s.replace(/-/g,"+").replace(/_/g,"/"); return Uint8Array.from(atob(v+"=".repeat((4-v.length%4)%4)),c=>c.charCodeAt(0)); }
+function toB64u(bytes) { let s=""; for(const b of new Uint8Array(bytes)) s+=String.fromCharCode(b); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,""); }
+async function hmacBytes(keyBytes, data) { const k=await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["sign"]); return new Uint8Array(await crypto.subtle.sign("HMAC",k,data)); }
+async function hkdfExpand(prk, info, length) { let out=new Uint8Array(0), t=new Uint8Array(0), i=1; while(out.length<length){ const input=new Uint8Array(t.length+info.length+1); input.set(t);input.set(info,t.length);input[input.length-1]=i++;t=await hmacBytes(prk,input);const n=new Uint8Array(out.length+t.length);n.set(out);n.set(t,out.length);out=n;}return out.slice(0,length); }
+async function hkdfExtract(salt, ikm) { return hmacBytes(salt,ikm); }
+function concat(...parts) {
+  const n=parts.reduce((a,b)=>a+b.length,0),o=new Uint8Array(n);
+  let p=0;
+  for(const b of parts){o.set(b,p);p+=b.length;}
+  return o;
+}
+function u32(n) {
+  return new Uint8Array([(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255]);
+}
+async function vapidToken(endpoint, env) {
+  const cfg=JSON.parse(env.VAPID_PRIVATE_KEY);
+  const aud=new URL(endpoint).origin;
+  const enc64=v=>toB64u(enc.encode(v));
+  const header=enc64(JSON.stringify({typ:"JWT",alg:"ES256"}));
+  const claims=enc64(JSON.stringify({
+    aud,
+    exp:Math.floor(Date.now()/1000)+12*60*60,
+    sub:env.VAPID_SUBJECT||"mailto:admin@berfista.app"
+  }));
+  const input=header+"."+claims;
+  const key=await crypto.subtle.importKey("jwk",{
+    kty:"EC",crv:"P-256",x:cfg.x,y:cfg.y,d:cfg.d,
+    ext:true,key_ops:["sign"]
+  },{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+  const sig=await crypto.subtle.sign(
+    {name:"ECDSA",hash:"SHA-256"},key,enc.encode(input)
+  );
+  return input+"."+toB64u(sig);
+}
+async function encryptPush(payload,p256dh,authSecret) {
+  const uaPub=fromB64u(p256dh),auth=fromB64u(authSecret);
+  const uaKey=await crypto.subtle.importKey(
+    "raw",uaPub,{name:"ECDH",namedCurve:"P-256"},false,[]
+  );
+  const asPair=await crypto.subtle.generateKey(
+    {name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]
+  );
+  const shared=new Uint8Array(await crypto.subtle.deriveBits(
+    {name:"ECDH",public:uaKey},asPair.privateKey,256
+  ));
+  const asPub=new Uint8Array(await crypto.subtle.exportKey("raw",asPair.publicKey));
+  const prkKey=await hkdfExtract(auth,shared);
+  const info=concat(enc.encode("WebPush: info\0"),uaPub,asPub);
+  const ikm=await hkdfExpand(prkKey,info,32);
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const prk=await hkdfExtract(salt,ikm);
+  const cek=await hkdfExpand(prk,enc.encode("Content-Encoding: aes128gcm\0"),16);
+  const nonce=await hkdfExpand(prk,enc.encode("Content-Encoding: nonce\0"),12);
+  const key=await crypto.subtle.importKey("raw",cek,{name:"AES-GCM"},false,["encrypt"]);
+  const plain=concat(enc.encode(JSON.stringify(payload)),new Uint8Array([2]));
+  const cipher=new Uint8Array(await crypto.subtle.encrypt(
+    {name:"AES-GCM",iv:nonce},key,plain
+  ));
+  return concat(salt,u32(4096),new Uint8Array([asPub.length]),asPub,cipher);
+}
+async function sendPush(subscription,payload,env) {
+  if(!env.VAPID_PRIVATE_KEY||!env.VAPID_PUBLIC_KEY)
+    throw new Error("VAPID anahtarları eksik");
+  const body=await encryptPush(payload,subscription.p256dh,subscription.auth);
+  const token=await vapidToken(subscription.endpoint,env);
+  return fetch(subscription.endpoint,{
+    method:"POST",
+    headers:{
+      "Authorization":`vapid t=${token}, k=${env.VAPID_PUBLIC_KEY}`,
+      "Content-Encoding":"aes128gcm",
+      "Content-Type":"application/octet-stream",
+      "TTL":"60"
+    },
+    body
+  });
+}

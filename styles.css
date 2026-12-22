@@ -63,3 +63,34 @@ body{background-color:#fff8fc;background-image:linear-gradient(#fff8fcdd,#fff8fc
 
 /* Berfin's World: populated feature panels */
 .bw-detail-body{padding:16px 14px 24px}.bw-content-card{padding:17px;margin:0 0 12px;border:1px solid #ffffff20;border-radius:18px;background:linear-gradient(145deg,#302d4c,#25233d);color:#f8f0ff}.bw-content-card h3{font:21px Georgia,serif;margin:8px 0}.bw-content-card p{font-size:12px;line-height:1.65;color:#d4cbe0;margin:8px 0 0}.bw-content-label{font-size:8px;letter-spacing:2px;color:#d8bce8}.bw-note{font-size:10px;line-height:1.6;color:#c7bad8;padding:0 4px;margin:12px 0}.bw-form-label{display:block;color:#e5d3ef;font-size:11px}.bw-select{background:#211f38;color:#fff;border-color:#74618d}.bw-weather-main{display:flex;align-items:center;justify-content:space-between}.bw-weather-main small,.bw-gold-top small{display:block;font-size:9px;letter-spacing:1.5px;color:#d3b9e5}.bw-weather-main strong{display:block;font:54px Georgia,serif;color:#fff1d7}.bw-weather-main span{font-size:12px;color:#e1d6eb}.bw-weather-icon{font-size:56px}.bw-weather-stats{display:flex;justify-content:space-between;gap:7px;margin:14px 0;padding:12px 0;border-top:1px solid #ffffff20;border-bottom:1px solid #ffffff20}.bw-weather-stats span{font-size:9px;color:#c9bdd9}.bw-weather-stats b{display:block;font-size:12px;color:#fff;margin-top:4px}.bw-outfit{padding:12px;border-radius:14px;background:#ffffff10}.bw-outfit b{font-size:12px;color:#f4d8b7}.bw-outfit p{margin-top:5px}.bw-forecast{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:14px}.bw-forecast>div{display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 3px;border-radius:12px;background:#ffffff0c}.bw-forecast small{font-size:8px;color:#c7b8d7}.bw-forecast span{font-size:18px}.bw-forecast b{font-size:9px;color:#fff}.bw-source{display:block;margin-top:12px;font-size:9px;color:#a99cba}.bw-news-list{display:flex;flex-direction:column}.bw-news-item{display:flex;flex-direction:column;gap:6px;padding:12px 0;color:#f8f0ff;text-decoration:none;border-bottom:1px solid #ffffff20}.bw-news-item:last-child{border:0}.bw-news-item b{font-size:12px;line-height:1.5}.bw-news-item small{font-size:9px;color:#c3b0d8}.bw-gold-top{padding:5px 0 16px;text-align:center}.bw-gold-top strong{display:block;font:32px Georgia,serif;color:#f4d8a4;margin:9px 0 4px}.bw-gold-top span{font-size:10px;color:#c9bdd9}.bw-gold-row{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid #ffffff20;font-size:11px;color:#ded4e8}.bw-gold-row b{color:#f4d8a4;white-space:nowrap}.bw-look-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.bw-look{padding:15px;border:1px solid #ffffff20;border-radius:16px;background:linear-gradient(145deg,#3b3556,#29263f)}.bw-look>span{font-size:25px}.bw-look b{display:block;margin-top:8px;font:16px Georgia,serif}.bw-look p{font-size:10px;line-height:1.5;color:#cbbfd9}.bw-quote-card{padding:24px 18px;text-align:center;border:1px solid #f1d3e5;border-radius:20px;background:linear-gradient(145deg,#493754,#282640)}.bw-quote-card>span{font:56px Georgia,serif;color:#f4d4b6}.bw-quote-card blockquote{font:21px/1.5 Georgia,serif;color:#fff2e9;margin:0 0 18px}.bw-quote-card small{font-size:8px;letter-spacing:2px;color:#d7b9e9}.bw-beauty-grid{display:grid;grid-template-columns:1fr;gap:13px}.bw-beauty{overflow:hidden;border:1px solid #ffffff20;border-radius:18px;background:#302c49}.bw-beauty img{display:block;width:100%;height:190px;object-fit:cover}.bw-beauty div{padding:13px}.bw-beauty b{font:17px Georgia,serif}.bw-beauty p{font-size:11px;line-height:1.5;color:#d0c4dc;margin:6px 0 0}.bw-refresh{width:100%;margin-top:8px;padding:13px;border:1px solid #ffffff35;border-radius:14px;background:#ffffff12;color:#f4d8b7;font-weight:700}
+
+/* Berfin'in Dünyası — detailed style, beauty and daily guidance cards */
+.bw-style-grid,.bw-makeup-grid{display:grid;grid-template-columns:1fr;gap:14px}
+.bw-style-card,.bw-makeup-card{overflow:hidden;border:1px solid #ffffff24;border-radius:19px;background:linear-gradient(145deg,#393351,#28243e);box-shadow:0 8px 20px #08071425}
+.bw-style-card>img,.bw-makeup-card>img{display:block;width:100%;height:220px;object-fit:cover;background:#38324b}
+.bw-style-copy{padding:15px 15px 17px}
+.bw-style-number{display:inline-block;margin-bottom:6px;color:#e5c6e8;font-size:8px;letter-spacing:2px;font-weight:800}
+.bw-style-copy h3{margin:2px 0 11px;color:#fff2eb;font:22px Georgia,serif}
+.bw-style-copy p{margin:8px 0;color:#d9cfe4;font-size:11px;line-height:1.65}
+.bw-style-copy p b{color:#f5d9ba}
+.bw-palette{display:flex;flex-direction:column;gap:5px;margin:12px 0;padding:11px 12px;border:1px solid #e9d3f02a;border-radius:13px;background:#ffffff0c}
+.bw-palette b{font-size:10px;color:#f2d4e9}
+.bw-palette span{font-size:11px;line-height:1.55;color:#fff3e9}
+.bw-horo-block h4,.bw-fortune-card h4{margin:16px 0 5px;color:#f3d5bd;font:16px Georgia,serif}
+.bw-horo-block p,.bw-fortune-card p{margin:0;color:#ded4e8;font-size:12px;line-height:1.8}
+.bw-horo-advice{margin-top:15px;padding:13px;border-radius:14px;background:linear-gradient(120deg,#ffffff12,#e9c5e911);border:1px solid #e8d5f02a}
+.bw-horo-advice b{color:#f7d9b9;font-size:11px}
+.bw-horo-advice p{margin-top:5px}
+.bw-horo-block .bw-source{margin-top:14px}
+.bw-refresh:disabled{opacity:.65;transform:none}
+.shared-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:20px;background:#fff}
+.shared-button{display:flex;min-width:0;min-height:142px;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:12px 9px;border:1px solid #ffffffa0;color:#634b54;box-shadow:0 8px 18px #76515b16;transition:transform .16s ease,filter .16s ease}
+.shared-button:active{transform:scale(.94);filter:brightness(.97)}
+.shared-button .shared-fruit{display:flex;align-items:center;justify-content:center;font-size:43px;line-height:1.15;filter:drop-shadow(0 5px 4px #6a46532a)}
+.shared-button b{font-size:12px;text-align:center;line-height:1.35}
+.shared-button small{font-size:10px;color:#856f79}
+.shared-banana{border-radius:58% 42% 54% 46% / 44% 52% 48% 56%;background:radial-gradient(ellipse at 32% 20%,#fff9d4,#ffed8d 55%,#f6d35d);border-color:#e9c45a}
+.shared-peach{border-radius:48% 52% 46% 54% / 43% 44% 56% 57%;background:radial-gradient(ellipse at 35% 20%,#fff0e9,#ffc2b0 58%,#f49a91);border-color:#eea59b}
+@media(min-width:560px){.bw-style-grid,.bw-makeup-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bw-style-card>img,.bw-makeup-card>img{height:190px}}
+
+.shared-panel>#sharedStatus{grid-column:1/-1;margin:2px 3px 0;text-align:center}

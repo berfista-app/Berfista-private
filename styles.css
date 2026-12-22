@@ -119,3 +119,20 @@ body{background-color:#fff8fc;background-image:linear-gradient(#fff8fcdd,#fff8fc
 
 /* Couple tasks */
 .task-score-board,.task-card{background:#fff;border:1px solid #eee2f3;border-radius:16px;padding:14px;margin:10px 0}.task-score-row{display:flex;gap:9px;margin-top:10px}.task-score{flex:1;display:grid;gap:4px;background:#faf6fc;border-radius:12px;padding:10px}.task-score strong{color:#704b89}.task-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.task-card p{font-size:13px;color:#88788f}.task-evidence-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:9px 0;border-top:1px solid #f0e8f3;font-size:12px}.task-evidence-row a{color:#80558f;font-weight:700}.task-evidence-row button{width:auto;padding:8px 10px;font-size:12px}
+
+
+/* Shared couple modules and monthly rewards */
+.task-champion{margin-top:12px;padding:12px;border-radius:12px;background:linear-gradient(120deg,#fff5d8,#f6e8ff);color:#684879;font-size:13px;text-align:center}
+.task-score small{font-size:10px;color:#967b9f}
+#sharedModuleForm{display:grid;gap:9px}
+#sharedModuleForm label{font-size:12px;font-weight:700;color:#775a7c;margin-top:5px}
+#sharedModuleForm input,#sharedModuleForm textarea,#sharedModuleForm select{width:100%;padding:12px;border:1px solid #eadce9;border-radius:12px;background:#fff;color:#493b45;font:inherit}
+#sharedModuleForm textarea{min-height:115px;resize:vertical}
+.bw-content-card .full{width:100%;margin-top:12px}
+
+.bw-event-date{margin-top:10px!important;padding:9px 11px;border-radius:12px;background:#ffffff12;color:#f5d6ad!important;font-weight:700}
+.task-champion{margin-top:12px;padding:12px;border-radius:13px;background:linear-gradient(110deg,#5b466f,#39304e);color:#f8e6bd;font-size:12px}
+.task-archive{margin-top:12px;padding:10px 12px;border:1px solid #f0dfe7;border-radius:12px;background:#fff9fc}.task-archive summary{cursor:pointer;font-weight:700;color:#8c526c}.task-archive-row{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #f4e8ee;font-size:13px}.task-archive-row:last-child{border-bottom:0}
+
+/* Shared wardrobe photos */
+.bw-wardrobe-photo{display:block;width:100%;max-height:360px;object-fit:cover;border-radius:16px;margin:12px 0;border:1px solid #f0dce5}

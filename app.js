@@ -13,6 +13,22 @@ function photoHTML(src,emoji="🌷"){return `<div class="photo">${src?`<img src=
 function tile(icon,title,sub,action){return `<button class="tile" data-action="${action}"><span class="emoji">${icon}</span><strong>${title}</strong><small>${sub}</small></button>`}
 function setTab(next){tab=next;document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===next));render()}
 
+
+// BERFISTA Web Push: subscription is created only after an explicit user tap.
+const BERFISTA_VAPID_PUBLIC_KEY="BAmmsy6ZdRBLyh5mgoX-qG_MgdighoWBOXKA8jmv1ZAlScWc1w0vWVoFfT6ZY-gzBQruHIxwVoU883qdg6t-pIw";
+function b64urlToBytes(s){const p="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob((s+p).replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));}
+async function enablePushNotifications(){
+  if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window)){toast("Bu iPhone veya tarayıcı Web Push desteklemiyor.");return;}
+  if(!window.matchMedia("(display-mode: standalone)").matches && !navigator.standalone){toast("BERFISTA'yı Ana Ekran simgesinden açmalısın.");return;}
+  const permission=await Notification.requestPermission(); if(permission!=="granted"){toast("Bildirim izni verilmedi.");return;}
+  const reg=await navigator.serviceWorker.ready;
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64urlToBytes(BERFISTA_VAPID_PUBLIC_KEY)});
+  await api("/api/push/subscribe",{method:"POST",body:JSON.stringify({subscription:sub.toJSON()})});
+  const result=await api("/api/push/test",{method:"POST",body:"{}"});
+  toast(result.sent?"Bildirimler açıldı! Test bildirimi gönderildi. 💗":"Abonelik kaydedildi. Eşleşme ve test için hazır. 💗");
+}
+
 // BERFISTA shared features: API-backed counters and in-app notifications.
 async function api(path, options={}) {
   const response = await fetch(path, { credentials:"same-origin", cache:"no-store", ...options,
@@ -69,7 +85,7 @@ async function render(){
  }else if(tab==="profile"){
   const p=await get("profile")||{},m=await get("mert")||{};view.innerHTML=`<h2>Benim profillerim ♡</h2><p class="muted">Bu küçük dünya sizin için.</p><section class="panel"><div class="profile-row">${photoHTML(p.photo)}<div><b>${esc(p.name||"Berfin")}</b><div class="muted">Benim profilim</div></div><button class="secondary" data-action="editProfile">Düzenle</button></div><div class="profile-row">${photoHTML(m.photo,"💗")}<div><b>${esc(m.name||"Mert")}</b><div class="muted">Sevgilim</div></div><button class="secondary" data-action="editMert">Düzenle</button></div></section><div class="section-head"><h3>Berfista ayarları</h3></div><section class="panel"><div class="backup-actions"><button class="primary" data-action="export">Yedek oluştur ↓</button><button class="secondary" data-action="import">Yedeği geri yükle ↑</button></div><p class="muted">Yedek dosyası yalnızca bu iPhone'da oluşturulur. Fotoğraflar ve kayıtlar da dosyaya dahil edilir. Yedekleme için internet gerekmez.</p></section>`;
 
-  view.insertAdjacentHTML('beforeend', `<div class="section-head"><h3>Hesap eşleştirme ♡</h3></div><section class="panel"><p class="muted">Mert, Berfin için tek kullanımlık davet kodu oluşturabilir.</p><button class="primary full" data-action="makeInvite">Davet kodu oluştur</button><div id="inviteResult" class="invite-result"></div><form method="post" action="/__logout"><button class="secondary full" type="submit">Oturumu kapat</button></form></section>`);
+  view.insertAdjacentHTML('beforeend', `<div class="section-head"><h3>Hesap eşleştirme ♡</h3></div><section class="panel"><p class="muted">Mert, Berfin için tek kullanımlık davet kodu oluşturabilir.</p><button class="primary full" data-action="makeInvite">Davet kodu oluştur</button><div id="inviteResult" class="invite-result"></div><button class="primary full" data-action="enablePush">🔔 Kapalıyken bildirimleri aç</button><p class="muted">iPhone bildirim izni verirsen buton istekleri uygulama kapalıyken de gelebilir.</p><form method="post" action="/__logout"><button class="secondary full" type="submit">Oturumu kapat</button></form></section>`);
 
  }else if(tab==="lists"){
   view.innerHTML=`<h2>Listelerim ♡</h2><div class="grid">${tile("🎬","Film & diziler","İzleme listesi","watch")}${tile("📚","Kitaplarım","Okuma listesi","books")}${tile("👗","Kombinlerim","Fotoğraflı arşiv","outfits")}${tile("🛍️","İstek listem","Favori ve istekler","wishlist")}${tile("🧴","Bakım rutinim","Cilt ve makyaj","care")}${tile("🌱","Alışkanlıklarım","Günlük rutinler","habits")}${tile("🐱","Evcil hayvanım","Kedi dostunla ilgilen","cat")}</div>`;

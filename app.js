@@ -145,7 +145,15 @@ async function renderLibido(){
 }
 async function action(a,el){
  if(a==="makeInvite"){await createInviteCode();return;}
- if(a==="sharedButton"){
+if(a==="enablePush"){
+  try {
+    await enablePushNotifications();
+  } catch(e) {
+    console.error("BERFISTA Push Hatası:", e);
+    toast(e.message || "Bildirim kurulamadı.");
+  }
+  return;
+} if(a==="sharedButton"){
    const key=el.dataset.key;
    try { const row=await api('/api/buttons',{method:'POST',body:JSON.stringify({button_key:key})});
      const node=document.querySelector(`[data-count="${key}"]`); if(node)node.textContent=String(row.count||0);

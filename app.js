@@ -18,15 +18,16 @@ function setTab(next){tab=next;document.querySelectorAll(".bottom-nav button").f
 const BERFISTA_VAPID_PUBLIC_KEY="BAmmsy6ZdRBLyh5mgoX-qG_MgdighoWBOXKA8jmv1ZAlScWc1w0vWVoFfT6ZY-gzBQruHIxwVoU883qdg6t-pIw";
 function b64urlToBytes(s){const p="=".repeat((4-s.length%4)%4);return Uint8Array.from(atob((s+p).replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));}
 async function enablePushNotifications(){
-  if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window)){toast("Bu iPhone veya tarayıcı Web Push desteklemiyor.");return;}
-  if(!window.matchMedia("(display-mode: standalone)").matches && !navigator.standalone){toast("BERFISTA'yı Ana Ekran simgesinden açmalısın.");return;}
-  const permission=await Notification.requestPermission(); if(permission!=="granted"){toast("Bildirim izni verilmedi.");return;}
+  if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window)){toast("Bu iPhone/tarayıcı bildirim desteği sunmuyor.");return;}
+  if(!window.matchMedia("(display-mode: standalone)").matches && !navigator.standalone){toast("Önce BERFISTA'yı Ana Ekran simgesinden aç.");return;}
+  const permission=Notification.permission==="granted"?"granted":await Notification.requestPermission();
+  if(permission!=="granted"){toast("iPhone Ayarlar bölümünden BERFISTA bildirim iznini açmalısın.");return;}
   const reg=await navigator.serviceWorker.ready;
   let sub=await reg.pushManager.getSubscription();
-  if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64urlToBytes(BERFISTA_VAPID_PUBLIC_KEY)});
+  if(!sub){const keyResponse=await api("/api/push/public-key");const key=keyResponse.publicKey||BERFISTA_VAPID_PUBLIC_KEY;sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64urlToBytes(key)});}
   await api("/api/push/subscribe",{method:"POST",body:JSON.stringify({subscription:sub.toJSON()})});
   const result=await api("/api/push/test",{method:"POST",body:"{}"});
-  toast(result.sent?"Bildirimler açıldı! Test bildirimi gönderildi. 💗":"Abonelik kaydedildi. Eşleşme ve test için hazır. 💗");
+  toast(result.sent?"Bildirim izni ve test bildirimi tamam! 💗":"Bildirim aboneliği kaydedildi. Eşleşme tamamlandığında karşılıklı bildirimler çalışacak. 💗");
 }
 
 // BERFISTA shared features: API-backed counters and in-app notifications.
@@ -104,17 +105,51 @@ const berfinWorldFeatures=[
  {id:"hair",icon:"💇🏻‍♀️",title:"Saç Stüdyosu",sub:"Saç modelleri ve şekillendirme fikirleri",tag:"GÜZELLİK"},
  {id:"makeup",icon:"💄",title:"Makyaj Odası",sub:"Doğal, günlük ve özel gün makyajları",tag:"GÜZELLİK"}
 ];
+const bwSigns=["Koç","Boğa","İkizler","Yengeç","Aslan","Başak","Terazi","Akrep","Yay","Oğlak","Kova","Balık"];
+const bwQuotes=["Kendine iyi davranmak, hayatına verebileceğin en güzel hediyedir.","Küçük adımlar da seni hayallerine götürür.","Işığın, başkasının onayına ihtiyaç duymaz.","Bugün kendin için güzel bir şey yapmayı unutma.","Güzellik, kendin olduğun yerde başlar.","Kalbinin sesini dinle; o çoğu zaman yolu bilir.","Her yeni gün, kendine yeniden başlama fırsatıdır."];
+const bwFortunes=["Bugün beklemediğin küçük bir haber yüzünü güldürebilir. Güzel ihtimallere açık ol. ✨","Aklındaki bir konu yavaş yavaş netleşiyor. Acele etmeden kendine zaman tanı. 🌙","Bugün kendine ayıracağın kısa bir zaman, bütün gününü güzelleştirebilir. 🌷","Yakın zamanda tatlı bir buluşma veya güzel bir konuşma gündeme gelebilir. 💌","İçinden geçen bir dileği küçümseme; ona yaklaşmak için minicik bir adım at. ⭐","Bugünün şansı, kendine güvenmende saklı. İçindeki gücü hatırla. 🦋"];
+const bwDaily=["Bugün kendini ifade etmek ve ertelediğin küçük bir işi tamamlamak için güzel bir fırsat. İlişkilerinde açık iletişim sana iyi gelecek.","Bugün sakin kalıp önceliklerini belirlemek sana güç verecek. Kendine küçük bir güzellik yapmayı ihmal etme.","Yeni fikirler ve tatlı tesadüfler gününe renk katabilir. İçinden gelen yaratıcı bir fikre şans ver.","Duygularını dinlemek ve ihtiyaçlarını fark etmek ön planda. Dinlenmek de üretkenliğin bir parçası."];
+const bwWeekly=["Haftanın ilk günlerinde planlarını toparla; ortasında iletişim ve sosyal konular hareketlenebilir. Hafta sonuna doğru kendine zaman ayır.","Bu hafta sabır ve istikrar sana yardımcı olacak. Küçük ama düzenli adımlar, beklediğinden daha iyi sonuç verebilir.","Hafta boyunca yeni fikirler ve yeni bağlantılar öne çıkıyor. Her davete yetişmek zorunda değilsin; sana iyi geleni seç."];
+function bwPick(arr,seed){let n=0;for(const c of seed)n=(n*31+c.charCodeAt(0))>>>0;return arr[n%arr.length]}
+function bwCard(title,body,icon="✦"){return `<section class="bw-content-card"><div class="bw-content-label">${icon} BERFİN'E ÖZEL</div><h3>${title}</h3><p>${body}</p></section>`}
+function bwShellHead(f){return `<button class="bw-back" data-action="worldBack">← Berfin'in Dünyası</button><div class="bw-detail-hero"><span>${f.icon}</span><div class="bw-kicker">BERFİN'İN KİŞİSEL EVRENİ</div><h2>${f.title}</h2><p>${f.sub}</p></div>`}
+function weatherLabel(code){if(code===0)return "Açık";if([1,2].includes(code))return "Az bulutlu";if(code===3)return "Kapalı";if([45,48].includes(code))return "Sisli";if([51,53,55,56,57].includes(code))return "Çisenti";if([61,63,65,66,67,80,81,82].includes(code))return "Yağmurlu";if([71,73,75,77,85,86].includes(code))return "Karlı";if([95,96,99].includes(code))return "Gök gürültülü";return "Değişken"}
+function outfitAdvice(t,code){const rain=[51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99].includes(code);if(t<5)return "Kalın kaban, boğazlı kazak, sıcak tutan pantolon ve bot. Atkı ve eldivenini unutma.";if(t<13)return "Triko kazak, orta kalınlıkta mont, jean ve kapalı ayakkabı iyi gider.";if(t<20)return "Katmanlı giyin: ince kazak veya gömlek, trençkot ve rahat sneaker.";if(t<27)return "Hafif gömlek/bluz, kumaş pantolon veya jean ve rahat ayakkabı tercih edebilirsin.";return "Nefes alan pamuklu parçalar, açık renkler, rahat elbise veya keten kombinler seç."}
+async function renderWorldDetail(f){
+ const view=$("#view"),date=today(),p=await get("profile")||{};let body="";
+ if(f.id==="weather"){
+  body=`<div id="bwWeather" class="bw-content-card"><p>Denizli'nin güncel hava durumu yükleniyor…</p></div>`;
+ }else if(f.id==="horoscope"){
+  const sign=await get("worldZodiac")||"";body=`<section class="bw-content-card"><label class="bw-form-label" for="bwSign">Burcunu seç</label><select id="bwSign" class="bw-select"><option value="">Burcunu seç…</option>${bwSigns.map(x=>`<option ${x===sign?"selected":""}>${x}</option>`).join("")}</select><p class="bw-note">Doğum tarihini profilinden eklediğinde burcunu otomatik belirleyebiliriz. Şimdilik seçerek devam edebilirsin.</p></section>${sign?bwCard(`${sign} · Günlük yorum`,bwPick(bwDaily,sign+date),"☀️")+bwCard(`${sign} · Haftalık yorum`,bwPick(bwWeekly,sign+date.slice(0,7)),"🌙"):bwCard("Burç yorumun için küçük bir adım","Yukarıdan burcunu seç; günlük ve haftalık yorumun burada görünsün.","♈")}`;
+ }else if(f.id==="news"){
+  body=`<div id="bwNews" class="bw-content-card"><p>Günün haberleri yükleniyor…</p></div><p class="bw-note">Haber başlıkları Anadolu Ajansı RSS akışından alınır. Ayrıntılar için haber kaynağına yönlendirilirsin.</p>`;
+ }else if(f.id==="gold"){
+  body=`<div id="bwGold" class="bw-content-card"><p>Altın ve döviz verileri yükleniyor…</p></div><p class="bw-note">Gösterilenler uluslararası spot altın ve döviz kurundan hesaplanan yaklaşık değerlerdir; kuyumcu alış/satış fiyatı ve işçilik farklı olabilir.</p>`;
+ }else if(f.id==="style"){
+  const looks=[{n:"Günlük rahat",d:"Basic tişört, düz jean, sneaker ve çapraz çanta.",i:"👟"},{n:"Sportif",d:"Oversize sweatshirt, tayt veya jogger, beyaz sneaker.",i:"🧢"},{n:"Klasik",d:"Kumaş pantolon, gömlek, blazer ve loafer.",i:"👜"},{n:"Şık akşam",d:"Saten veya siyah elbise, zarif takı ve topuklu ayakkabı.",i:"✨"},{n:"Soft girl",d:"Pastel hırka, pileli etek, ince çorap ve babet.",i:"🌸"},{n:"Old money",d:"Krem triko, kumaş pantolon, kemer ve sade altın tonlu aksesuar.",i:"🤍"}];
+  body=`<p class="bw-note">Bugün hangi ruh hâlindesin? Her stile göre kolay uygulanabilir bir kombin.</p><div class="bw-look-grid">${looks.map(x=>`<article class="bw-look"><span>${x.i}</span><b>${x.n}</b><p>${x.d}</p></article>`).join("")}</div>`;
+ }else if(f.id==="fortune"){
+  body=bwCard("Bugünün falı",bwPick(bwFortunes,date),"🔮")+`<p class="bw-note">Eğlence ve iyi hissetme amaçlıdır; geleceği bildiği iddiası taşımaz. Yarın yeniden değişir. ♡</p>`;
+ }else if(f.id==="quote"){
+  body=`<section class="bw-quote-card"><span>“</span><blockquote>${bwPick(bwQuotes,date)}</blockquote><small>BUGÜNÜN KÜÇÜK HATIRLATMASI ♡</small></section>`;
+ }else if(f.id==="hair"){
+  const looks=[{n:"Yumuşak dalgalar",d:"Gevşek bukleleri geniş dişli tarakla aç; hafif sabitleyici kullan.",img:"https://images.unsplash.com/photo-1524250502761-1ac6f2e30d43?w=800&auto=format&fit=crop"},{n:"Sleek topuz",d:"Saçı düşük topuzda topla; önlerden iki ince tutam bırak.",img:"https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop"},{n:"Doğal fön",d:"Isı koruyucu uygula, dipleri hacim vererek kurut.",img:"https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=800&auto=format&fit=crop"}];
+  body=`<div class="bw-beauty-grid">${looks.map(x=>`<article class="bw-beauty"><img src="${x.img}" alt="Saç stili örneği" loading="lazy"><div><b>${x.n}</b><p>${x.d}</p></div></article>`).join("")}</div><p class="bw-note">Görseller ilham amaçlıdır; saç tipine ve uzunluğuna göre uyarlayabilirsin.</p>`;
+ }else if(f.id==="makeup"){
+  const looks=[{n:"No-makeup makeup",d:"Hafif ten ürünü, krem allık, taranmış kaş ve dudak balmı.",img:"https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=800&auto=format&fit=crop"},{n:"Soft glam",d:"Işıltılı göz kapağı, yumuşak kahve far, belirgin kirpik ve nude dudak.",img:"https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?w=800&auto=format&fit=crop"},{n:"Akşam makyajı",d:"İnce eyeliner, aydınlatıcı ve dengeli bir ruj tonu.",img:"https://images.unsplash.com/photo-1512496015851-a90fb38ba796?w=800&auto=format&fit=crop"}];
+  body=`<div class="bw-beauty-grid">${looks.map(x=>`<article class="bw-beauty"><img src="${x.img}" alt="Makyaj stili örneği" loading="lazy"><div><b>${x.n}</b><p>${x.d}</p></div></article>`).join("")}</div><p class="bw-note">Ürünleri cilt tipine ve hassasiyetine göre seç; yeni ürünleri önce küçük bir alanda dene.</p>`;
+ }
+ view.innerHTML=`<div class="bw-shell">${bwShellHead(f)}<div class="bw-detail-body">${body}<button class="bw-refresh" data-action="worldRefresh">↻ Yenile</button></div></div>`;
+ if(f.id==="weather")loadWorldWeather();if(f.id==="news")loadWorldNews();if(f.id==="gold")loadWorldGold();
+}
+async function loadWorldWeather(){const el=$("#bwWeather");if(!el)return;try{const u="https://api.open-meteo.com/v1/forecast?latitude=37.7765&longitude=29.0864&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=Europe%2FIstanbul&forecast_days=5";const r=await fetch(u);if(!r.ok)throw Error("Hava verisi alınamadı");const d=await r.json(),c=d.current,days=d.daily;const code=c.weather_code,t=Math.round(c.temperature_2m);el.innerHTML=`<div class="bw-weather-main"><div><small>DENİZLİ · ŞU AN</small><strong>${t}°</strong><span>${weatherLabel(code)}</span></div><div class="bw-weather-icon">${code===0?"☀️":code>=61?"🌧️":code>=71?"❄️":"⛅"}</div></div><div class="bw-weather-stats"><span>Hissedilen <b>${Math.round(c.apparent_temperature)}°</b></span><span>Nem <b>%${c.relative_humidity_2m}</b></span><span>Rüzgâr <b>${Math.round(c.wind_speed_10m)} km/s</b></span></div><div class="bw-outfit"><b>Bugünün kombin önerisi</b><p>${outfitAdvice(t,code)}${[51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99].includes(code)?" Yağmurluk veya şemsiye al.":""}</p></div><div class="bw-forecast">${days.time.map((day,i)=>`<div><small>${new Date(day+"T12:00:00").toLocaleDateString("tr-TR",{weekday:"short"})}</small><span>${days.weather_code[i]===0?"☀️":days.weather_code[i]>=61?"🌧️":days.weather_code[i]>=71?"❄️":"⛅"}</span><b>${Math.round(days.temperature_2m_max[i])}° / ${Math.round(days.temperature_2m_min[i])}°</b><small>Yağış %${days.precipitation_probability_max[i]??0}</small></div>`).join("")}</div><small class="bw-source">Kaynak: Open-Meteo · Güncel tahmin</small>`}catch(e){el.innerHTML=`<p>Hava durumu şu an alınamadı. İnternet bağlantını kontrol edip Yenile'ye dokun.</p>`}}
+async function loadWorldNews(){const el=$("#bwNews");if(!el)return;try{const r=await api("/api/world/news");if(!r.items?.length)throw Error("Haber bulunamadı");el.innerHTML=`<div class="bw-news-list">${r.items.slice(0,10).map(x=>`<a class="bw-news-item" href="${esc(x.link)}" target="_blank" rel="noopener"><b>${esc(x.title)}</b><small>${esc(x.date||"Güncel")} · Anadolu Ajansı ↗</small></a>`).join("")}</div><small class="bw-source">Son kontrol: ${new Date().toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"})}</small>`}catch(e){el.innerHTML=`<p>Haber akışı şu an alınamadı. Biraz sonra yeniden deneyebilirsin.</p>`}}
+async function loadWorldGold(){const el=$("#bwGold");if(!el)return;try{const [g,fx]=await Promise.all([fetch("https://api.gold-api.com/price/XAU").then(r=>{if(!r.ok)throw Error();return r.json()}),fetch("https://open.er-api.com/v6/latest/USD").then(r=>{if(!r.ok)throw Error();return r.json()})]);const usdOunce=Number(g.price),usdtry=Number(fx.rates?.TRY);if(!usdOunce||!usdtry)throw Error();const gram24=usdOunce/31.1034768*usdtry;const fmt=n=>n.toLocaleString("tr-TR",{style:"currency",currency:"TRY",maximumFractionDigits:0});const items=[ ["Gram altın (24 ayar)",gram24], ["Çeyrek altın (yaklaşık)",gram24*1.608], ["Yarım altın (yaklaşık)",gram24*3.216], ["Tam altın (yaklaşık)",gram24*6.432], ["Cumhuriyet altını (yaklaşık)",gram24*6.608] ];el.innerHTML=`<div class="bw-gold-top"><small>ULUSLARARASI SPOT ALTIN · USD/TRY</small><strong>${fmt(gram24)}</strong><span>1 gram saf altın teorik karşılığı</span></div>${items.map(x=>`<div class="bw-gold-row"><span>${x[0]}</span><b>${fmt(x[1])}</b></div>`).join("")}<small class="bw-source">Veri zamanı: ${esc(g.updatedAt||g.updated_at||"API güncellemesi")} · Spot bazlı yaklaşık hesap</small>`}catch(e){el.innerHTML=`<p>Canlı altın verisi şu an alınamadı. Daha sonra Yenile'ye dokun.</p>`}}
 async function renderBerfinWorld(){
  const view=$("#view");
- if(worldPage){
-  const f=berfinWorldFeatures.find(x=>x.id===worldPage);
-  if(!f){worldPage="";return renderBerfinWorld();}
-  view.innerHTML=`<div class="bw-shell"><button class="bw-back" data-action="worldBack">← Berfin'in Dünyası</button><div class="bw-detail-hero"><span>${f.icon}</span><div class="bw-kicker">BERFİN'İN KİŞİSEL EVRENİ</div><h2>${f.title}</h2><p>${f.sub}</p></div><section class="bw-coming"><div class="bw-coming-star">✧</div><h3>Bu köşe hazırlanıyor</h3><p>Burayı gerçek ve güncel içeriklerle dolduracağız. Şimdilik mevcut BERFISTA kayıtlarına dokunmadan tasarımını hazırlıyoruz.</p><small>Bir sonraki aşamada bu bölümün canlı verileri ve günlük yenilenen içerikleri eklenecek.</small></section></div>`;
-  return;
- }
+ if(worldPage){const f=berfinWorldFeatures.find(x=>x.id===worldPage);if(!f){worldPage="";return renderBerfinWorld()}return renderWorldDetail(f)}
  view.innerHTML=`<div class="bw-shell"><div class="bw-sky"><div class="bw-topline"><button class="bw-back" data-action="worldBackHome">← BERFISTA'ya dön</button><span>✦ ÖZEL EVREN ✦</span></div><div class="bw-moon">☾</div><div class="bw-kicker">JUST FOR BERFİN</div><h1>Berfin'in<br><i>Dünyası</i></h1><p>Kendine ayırdığın küçük, büyülü bir köşe.</p><div class="bw-orbit orbit-one"></div><div class="bw-orbit orbit-two"></div><span class="bw-spark spark-one">✦</span><span class="bw-spark spark-two">✧</span><span class="bw-spark spark-three">·</span></div><div class="bw-welcome"><span>♡</span><div><b>Merhaba Berfin</b><small>Bugün kendin için güzel bir şey seç.</small></div></div><div class="bw-section-title"><div><small>KEŞFET</small><h2>Senin evrenin</h2></div><span>9 özel köşe</span></div><div class="bw-feature-grid">${berfinWorldFeatures.map(f=>`<button class="bw-feature" data-world-page="${f.id}"><span class="bw-feature-icon">${f.icon}</span><span class="bw-feature-tag">${f.tag}</span><b>${f.title}</b><small>${f.sub}</small><i>Keşfet ↗</i></button>`).join("")}</div><div class="bw-footer">Biraz gökyüzü, biraz güzellik, bolca sen. ♡</div></div>`;
 }
-
 async function renderJournal(){
  const arr=await get("notes")||[];
  const content=arr.length?arr.map((x,i)=>`<article class="journal-card">${x.photo?`<img class="journal-photo" src="${x.photo}" alt="Günlük fotoğrafı">`:``}<div class="journal-content"><div class="item-sub">📅 ${esc(dateTR(x.date)||dateTR(today()))}</div><div class="item-title">${esc(x.title||"Günlüğüm")}</div><p>${esc(x.body||"")}</p><div class="journal-actions"><button class="secondary" data-edit-note="${i}">Düzenle</button><button class="danger" data-delete="notes" data-index="${i}">Sil</button></div></div></article>`).join(""):`<div class="empty">📔🌷 Günlüğün henüz boş. İlk güzel anını kaydet!</div>`;
@@ -170,6 +205,7 @@ async function action(a,el){
  if(a==="openBerfinWorld"){worldPage="";setTab("world");return;}
  if(a==="worldBackHome"){worldPage="";setTab("home");return;}
  if(a==="worldBack"){worldPage="";await renderBerfinWorld();return;}
+ if(a==="worldRefresh"){const id=worldPage;await renderBerfinWorld();return;}
  if(a==="enablePush"){
   try { await enablePushNotifications(); }
   catch(e) { console.error("BERFISTA push setup:",e); toast(e.message||"Bildirim kurulumu başarısız oldu."); }
@@ -297,6 +333,7 @@ document.addEventListener("click",async e=>{
  const dl=e.target.closest("[data-delete-libido]");if(dl){const a=await get("libidoEntries")||[];a.splice(+dl.dataset.deleteLibido,1);await set("libidoEntries",a);await renderLibido();toast("Kayıt silindi");return}
  const day=e.target.closest("[data-day]");if(day){selectedCalendarDay=day.dataset.day;await renderCalendar();return}
 });
+document.addEventListener("change",async e=>{if(e.target.id==="bwSign"){await set("worldZodiac",e.target.value);await renderBerfinWorld();}});
 $("#profileShortcut").onclick=()=>setTab("profile");
-if("serviceWorker" in navigator){navigator.serviceWorker.register("./sw.js").catch(()=>{});}
+if("serviceWorker" in navigator){navigator.serviceWorker.register("./sw.js?v=12").catch(()=>{});}
 openDB().then(async()=>{await render();pollPartnerNotifications();setInterval(pollPartnerNotifications,12000);}).catch(err=>{$("#view").innerHTML='<div class="panel">Bu tarayıcıda yerel kayıt açılamadı. Lütfen Safari kullanın.</div>';console.error(err)});

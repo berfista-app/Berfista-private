@@ -212,6 +212,29 @@ export default {
       } catch (error) { return jsonResponse({ error: "Haber akışı şu anda alınamıyor." }, 502); }
     }
 
+    if (request.method === "GET" && url.pathname === "/api/world/trends") {
+      const kind = url.searchParams.get("kind") === "makeup" ? "makeup" : "style";
+      const query = kind === "makeup"
+        ? 'makyaj trendleri OR güzellik trendleri OR ruj renkleri'
+        : 'moda trendleri OR kombin önerileri OR renk trendleri';
+      const feedUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(query + " after:" + new Date(Date.now()-120*86400000).toISOString().slice(0,10))}&hl=tr&gl=TR&ceid=TR:tr`;
+      try {
+        const feed = await fetch(feedUrl, { headers: { "User-Agent": "Mozilla/5.0 BERFISTA/1.0", "Accept": "application/rss+xml, application/xml, text/xml" }, cf: { cacheTtl: 1800, cacheEverything: true } });
+        if (!feed.ok) throw new Error("Trend kaynağı yanıt vermedi");
+        const xml = await feed.text();
+        const decode = value => String(value || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").trim();
+        const items = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].slice(0,15).map(match => {
+          const part = match[1];
+          const getTag = name => { const m = part.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)<\\/${name}>`, "i")); return m ? decode(m[1]) : ""; };
+          const description = getTag("description");
+          const img = description.match(/<img[^>]+src=["']([^"']+)["']/i);
+          const source = getTag("source").replace(/<[^>]*>/g, "");
+          return { title: getTag("title"), link: getTag("link"), date: getTag("pubDate"), source, image: img && /^https:\/\//i.test(img[1]) ? img[1] : "" };
+        }).filter(x => x.title && /^https:\/\//i.test(x.link));
+        return jsonResponse({ items, source: "Google News · moda ve güzellik yayınları", updated_at: new Date().toISOString() });
+      } catch (error) { return jsonResponse({ error: "Güncel trend akışı şu anda alınamıyor." }, 502); }
+    }
+
     if (request.method === "POST" && url.pathname === "/api/invite") {
       if (user.username !== "mert") return jsonResponse({ error: "Davet kodunu yalnızca Mert oluşturabilir." }, 403);
       const code = randomId(6).replace(/[-_]/g, "X").toUpperCase().slice(0, 8);

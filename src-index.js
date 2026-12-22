@@ -132,6 +132,25 @@ async function sendPush(subscription, payload, env) {
   const token=await vapidToken(subscription.endpoint,env);
   return fetch(subscription.endpoint,{method:"POST",headers:{"Authorization":`vapid t=${token}, k=${env.VAPID_PUBLIC_KEY}`,"Content-Encoding":"aes128gcm","Content-Type":"application/octet-stream","TTL":"60"},body});
 }
+// Persist every partner notification and also deliver a real OS Web Push when the recipient subscribed.
+async function notifyPartner(env, senderId, recipientId, type, message) {
+  await env.DB.prepare("INSERT INTO notifications(id,sender_id,recipient_id,notification_type,message) VALUES(?,?,?,?,?)")
+    .bind(randomId(), senderId, recipientId, type, message).run();
+  const rows = await env.DB.prepare("SELECT endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?").bind(recipientId).all();
+  let delivered = 0;
+  for (const sub of (rows.results || [])) {
+    try {
+      const response = await sendPush(sub, { title: "BERFISTA ♡", body: message, url: "/" }, env);
+      if (response.ok) delivered++;
+      else if (response.status === 404 || response.status === 410) {
+        await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint=?").bind(sub.endpoint).run();
+      }
+    } catch (error) {
+      // Keep the in-app notification even if the push provider is temporarily unavailable.
+    }
+  }
+  return { delivered };
+}
 
 export default {
   async fetch(request, env) {
@@ -216,7 +235,7 @@ export default {
       if (data.target_at && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(data.target_at)) return jsonResponse({ error: "Geri sayım tarihi geçersiz." }, 400);
       await env.DB.prepare("INSERT INTO couple_settings (pair_id,data,updated_by) VALUES (?,?,?) ON CONFLICT(pair_id) DO UPDATE SET data=excluded.data, updated_by=excluded.updated_by, updated_at=CURRENT_TIMESTAMP").bind(user.pair_id, JSON.stringify(data), user.id).run();
       const partner = await env.DB.prepare("SELECT id FROM users WHERE pair_id = ? AND id != ? LIMIT 1").bind(user.pair_id, user.id).first();
-      if (partner) await env.DB.prepare("INSERT INTO notifications (id,sender_id,recipient_id,notification_type,message) VALUES (?,?,?,?,?)").bind(randomId(), user.id, partner.id, "couple_space", "Ortak dünyanızın geri sayım/avatarlari güncellendi. ✨").run();
+      if (partner) await notifyPartner(env, user.id, partner.id, "couple_space", "Ortak dünyanızın geri sayım/avatarları güncellendi. ✨");
       return jsonResponse({ ok: true, ...data });
     }
     // Private couple tasks and evidence stored in the private R2 bucket.
@@ -252,7 +271,7 @@ export default {
       const key=`${user.pair_id}/${task.id}/${randomId()}`; await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime}});
       const id=randomId(); await env.DB.prepare("INSERT INTO couple_evidence(id,task_id,pair_id,submitted_by,object_key,mime_type,file_name) VALUES(?,?,?,?,?,?,?)").bind(id,task.id,user.pair_id,user.id,key,mime,name.slice(0,120)).run();
       const partner=await env.DB.prepare("SELECT id FROM users WHERE pair_id=? AND id!=? LIMIT 1").bind(user.pair_id,user.id).first();
-      if(partner)await env.DB.prepare("INSERT INTO notifications(id,sender_id,recipient_id,notification_type,message) VALUES(?,?,?,?,?)").bind(randomId(),user.id,partner.id,"task_evidence","Yeni görev kanıtı onayını bekliyor. 📸").run();
+      if(partner)await notifyPartner(env,user.id,partner.id,"task_evidence","Yeni görev kanıtı onayını bekliyor. 📸");
       return jsonResponse({ok:true,id,status:"pending"},201);
     }
     if (request.method === "POST" && url.pathname === "/api/couple/evidence/review") {
@@ -262,7 +281,7 @@ export default {
       await env.DB.prepare("UPDATE couple_evidence SET status=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(status,evidence.id).run();
       if(approve){await env.DB.prepare("INSERT OR IGNORE INTO couple_score_events(id,pair_id,user_id,task_id,points) VALUES(?,?,?,?,?)").bind(randomId(),user.pair_id,evidence.submitted_by,evidence.task_id,evidence.points).run();await env.DB.prepare("UPDATE couple_tasks SET status='completed',approved_at=CURRENT_TIMESTAMP WHERE id=?").bind(evidence.task_id).run();}
       const partner=await env.DB.prepare("SELECT id FROM users WHERE pair_id=? AND id=?").bind(user.pair_id,evidence.submitted_by).first();
-      if(partner)await env.DB.prepare("INSERT INTO notifications(id,sender_id,recipient_id,notification_type,message) VALUES(?,?,?,?,?)").bind(randomId(),user.id,partner.id,"task_review",approve?`Görevin onaylandı! +${evidence.points} puan 🏆`:"Görev kanıtın reddedildi; yeniden deneyebilirsin.").run();
+      if(partner)await notifyPartner(env,user.id,partner.id,"task_review",approve?`Görevin onaylandı! +${evidence.points} puan 🏆`:"Görev kanıtın reddedildi; yeniden deneyebilirsin.");
       return jsonResponse({ok:true,status});
     }
     if (request.method === "GET" && url.pathname.startsWith("/api/couple/media/")) {
@@ -312,7 +331,7 @@ export default {
       const id=randomId(),meta=JSON.stringify(b.meta&&typeof b.meta==="object"?b.meta:{});
       await env.DB.prepare("INSERT INTO couple_content(id,pair_id,created_by,kind,title,body,meta,unlock_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,user.pair_id,user.id,kind,title,body,meta,unlock).run();
       const partner=await env.DB.prepare("SELECT id FROM users WHERE pair_id=? AND id!=? LIMIT 1").bind(user.pair_id,user.id).first();
-      if(partner)await env.DB.prepare("INSERT INTO notifications(id,sender_id,recipient_id,notification_type,message) VALUES(?,?,?,?,?)").bind(randomId(),user.id,partner.id,"couple_content",kind==="letter"?"Sana geleceğe bırakılmış bir mektup var. 💌":`Ortak alanınıza yeni bir ${kind} kaydı eklendi. 💗`).run();
+      if(partner)await notifyPartner(env,user.id,partner.id,"couple_content",kind==="letter"?"Sana geleceğe bırakılmış bir mektup var. 💌":`Ortak alanınıza yeni bir ${kind} kaydı eklendi. 💗`);
       return jsonResponse({ok:true,id},201);
     }
     if (url.pathname.startsWith("/api/couple/content/") && request.method === "DELETE") {
@@ -427,9 +446,7 @@ export default {
       const partner = await env.DB.prepare("SELECT id FROM users WHERE pair_id = ? AND id != ? LIMIT 1").bind(user.pair_id, user.id).first();
       if (partner) {
         const labels = { firfir: "Fırfırımı istiyorum 💗", hasmetlim: "Haşmetlimi istiyorum 🥰", hug: "Sana sarılmak istiyor 🫂", quick_love: "Sana sevgisini gönderdi ❤️", quick_slap: "Şakacı bir popo şaplağı istedi 🙈", mert_slap: "Sana şakacı bir şaplak gönderdi 😄", money: "Para lazım dedi 💸", bored: "Canı sıkıldı, birlikte vakit geçirmek istiyor 🥺" };
-        await env.DB.prepare("INSERT INTO notifications (id, sender_id, recipient_id, notification_type, message) VALUES (?, ?, ?, ?, ?)").bind(randomId(), user.id, partner.id, body.button_key, labels[body.button_key]).run();
-        const subs=await env.DB.prepare("SELECT endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?").bind(partner.id).all();
-        for(const sub of (subs.results||[])) { try { const r=await sendPush(sub,{title:"BERFISTA ♡",body:labels[body.button_key],url:"/"},env); if(r.status===404||r.status===410) await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint=?").bind(sub.endpoint).run(); } catch(e) { /* Push hatası sayaç işlemini geri almaz. */ } }
+        await notifyPartner(env, user.id, partner.id, body.button_key, labels[body.button_key]);
       }
       return jsonResponse(row, 201);
     }
@@ -445,7 +462,7 @@ export default {
       const partner = await env.DB.prepare("SELECT id FROM users WHERE pair_id = ? AND id != ? LIMIT 1").bind(user.pair_id, user.id).first();
       if (!partner) return jsonResponse({ error: "Henüz eşleşmiş bir hesap yok." }, 409);
       const id = randomId();
-      await env.DB.prepare("INSERT INTO notifications (id, sender_id, recipient_id, notification_type, message) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, partner.id, body.notification_type, body.message).run();
+      await notifyPartner(env, user.id, partner.id, body.notification_type, body.message);
       return jsonResponse({ id, ok: true }, 201);
     }
 

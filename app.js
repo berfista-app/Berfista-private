@@ -1,5 +1,5 @@
 const DB_NAME="berfista-db", STORE="records";
-let db, tab="home", calendarCursor=new Date(new Date().getFullYear(),new Date().getMonth(),1), selectedCalendarDay=today();
+let db, tab="home", worldPage="", calendarCursor=new Date(new Date().getFullYear(),new Date().getMonth(),1), selectedCalendarDay=today();
 const $=s=>document.querySelector(s);
 function today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
 const dateTR=d=>d?new Date(d+"T12:00:00").toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric"}):"";
@@ -77,7 +77,7 @@ async function render(){
   <section class="quick-love-panel"><button class="quick-love-button quick-slap" data-action="quickMessage" data-message="Bir popo şaplağı istiyorum 🙈" data-emoji="🙈"><span>🙈</span><b>Popoma şaplak at</b><small>Şakacı bir istek</small></button><button class="quick-love-button quick-mert-slap" data-action="mertSlap"><span>🖐️</span><b>Mert'e şaplak at</b><small>Şakacı bir tepki ver 😄</small></button><button class="quick-love-button quick-love" data-action="quickMessage" data-message="Beni sev, biraz ilgi istiyorum ❤️" data-emoji="❤️"><span>❤️</span><b>Beni sev</b><small>Biraz sevgi gönder</small></button><button class="quick-love-button quick-money" data-action="quickMessage" data-message="Para lazım 💸" data-emoji="💸"><span>💸</span><b>Para lazım</b><small>Küçük bir destek isteği</small></button><button class="quick-love-button quick-bored" data-action="quickMessage" data-message="Canım sıkıldı, benimle ilgilenir misin? 🥺" data-emoji="🥺"><span>🥺</span><b>Canım sıkıldı</b><small>Birlikte vakit geçirelim</small></button></section>
   <div class="mert-slap-fx" id="mertSlapFX" aria-live="polite"><span class="mert-slap-emoji">🖐️</span><strong class="mert-slap-message"></strong></div><p class="quick-love-note">Bu kısayollar seçtiğin isteği karşı telefona bildirim olarak gönderir. 💗</p>
   <div class="section-head"><h3>Bugünün küçük hedefleri</h3><span class="pill">my day</span></div><div class="grid">${tile("💧","Su takibim",`${water.count}/${water.goal} bardak`,`water`)}${tile("🌸","Ruh halim",mood[today()]||"Bugün nasıl hissediyorsun?","mood")}${tile("💗","Mert'e puanım","Bugünü değerlendir","love")}${tile("🌙","Uyku takibim","Uyku saatlerini kaydet","sleep")}${tile("🩷","Regl takvimim","Tarih ve tahmini sonraki dönem","period")}${tile("🌷","Kendime özel","Libido günlüğüm · 1–5 seviye","libido")}${tile("🐱","Evcil hayvanım","Kedini sev, besle ve oyun oyna","cat")}</div>
-  <div class="section-head"><h3>Benim dünyam</h3><span class="pill">explore</span></div><div class="grid">${tile("🎬","Film & diziler","İzleme listem","watch")}${tile("📚","Kitaplarım","Okuma takibi","books")}${tile("📔","Günlüğüm","Anılarını sakla","journal")}${tile("🗓️","Takvimim","Özel günler ve notlar","calendar")}${tile("🧴","Bakım rutinim","Cilt & makyaj","care")}${tile("👗","Kombinlerim","Kıyafet arşivi","outfits")}</div>`;
+  <div class="section-head"><h3>Benim dünyam</h3><span class="pill">explore</span></div><div class="grid">${tile("🎬","Film & diziler","İzleme listem","watch")}${tile("📚","Kitaplarım","Okuma takibi","books")}${tile("📔","Günlüğüm","Anılarını sakla","journal")}${tile("🗓️","Takvimim","Özel günler ve notlar","calendar")}${tile("🧴","Bakım rutinim","Cilt & makyaj","care")}${tile("👗","Kombinlerim","Kıyafet arşivi","outfits")}</div><button class="world-portal-entry" data-action="openBerfinWorld"><span class="portal-orbit">✦</span><span class="portal-entry-copy"><small>YENİ BİR EVREN</small><strong>Berfin'in Dünyası</strong><em>Gökyüzü, güzellik, stil ve küçük sürprizler seni bekliyor.</em></span><span class="portal-arrow">↗</span></button>`;
 
   view.insertAdjacentHTML('beforeend', `<div class="section-head"><div><h3>Birbirimize özel 💞</h3><p class="muted">Butonlara basınca diğer telefona uygulama içi bildirim gider.</p></div><span class="pill">Ortak</span></div><section class="shared-panel" id="sharedPanel"><button class="shared-button" data-action="sharedButton" data-key="firfir"><span>🎀</span><b>Fırfırımı istiyorum</b><small>Toplam: <strong data-count="firfir">…</strong></small></button><button class="shared-button" data-action="sharedButton" data-key="hasmetlim"><span>💗</span><b>Haşmetlimi istiyorum</b><small>Toplam: <strong data-count="hasmetlim">…</strong></small></button><p id="sharedStatus" class="muted">Sayaçlar iki telefonda ortaktır. Uygulama açıkken bildirimler kontrol edilir.</p></section>`);
   refreshSharedPanel();
@@ -87,11 +87,34 @@ async function render(){
 
   view.insertAdjacentHTML('beforeend', `<div class="section-head"><h3>Hesap eşleştirme ♡</h3></div><section class="panel"><p class="muted">Mert, Berfin için tek kullanımlık davet kodu oluşturabilir.</p><button class="primary full" data-action="makeInvite">Davet kodu oluştur</button><div id="inviteResult" class="invite-result"></div><button class="primary full" data-action="enablePush">🔔 Kapalıyken bildirimleri aç</button><p class="muted">iPhone bildirim izni verirsen buton istekleri uygulama kapalıyken de gelebilir.</p><form method="post" action="/__logout"><button class="secondary full" type="submit">Oturumu kapat</button></form></section>`);
 
+ }else if(tab==="world"){ await renderBerfinWorld();
  }else if(tab==="lists"){
   view.innerHTML=`<h2>Listelerim ♡</h2><div class="grid">${tile("🎬","Film & diziler","İzleme listesi","watch")}${tile("📚","Kitaplarım","Okuma listesi","books")}${tile("👗","Kombinlerim","Fotoğraflı arşiv","outfits")}${tile("🛍️","İstek listem","Favori ve istekler","wishlist")}${tile("🧴","Bakım rutinim","Cilt ve makyaj","care")}${tile("🌱","Alışkanlıklarım","Günlük rutinler","habits")}${tile("🐱","Evcil hayvanım","Kedi dostunla ilgilen","cat")}</div>`;
  }else if(tab==="notes"||tab==="journal") await renderJournal();
  else if(tab==="calendar") await renderCalendar();
 }
+const berfinWorldFeatures=[
+ {id:"weather",icon:"🌦️",title:"Hava & Kombin",sub:"Denizli hava durumu ve güne uygun giyim",tag:"HER GÜN"},
+ {id:"horoscope",icon:"♈",title:"Burç Köşesi",sub:"Günlük ve haftalık burç yorumları",tag:"GÜNLÜK · HAFTALIK"},
+ {id:"news",icon:"🗞️",title:"Dünyadan Haberler",sub:"Günün önemli gelişmeleri",tag:"GÜNCEL"},
+ {id:"gold",icon:"✨",title:"Altın Dünyası",sub:"Gramdan Cumhuriyet altınına fiyatlar",tag:"CANLI FİYAT"},
+ {id:"style",icon:"👗",title:"Stil Laboratuvarı",sub:"Spor, klasik, şık ve günlük kombinler",tag:"İLHAM"},
+ {id:"fortune",icon:"🔮",title:"Günlük Falın",sub:"Bugüne özel eğlenceli fal",tag:"HER GÜN YENİ"},
+ {id:"quote",icon:"💌",title:"Günün Sözü",sub:"İçini ısıtacak anlamlı bir cümle",tag:"GÜNLÜK"},
+ {id:"hair",icon:"💇🏻‍♀️",title:"Saç Stüdyosu",sub:"Saç modelleri ve şekillendirme fikirleri",tag:"GÜZELLİK"},
+ {id:"makeup",icon:"💄",title:"Makyaj Odası",sub:"Doğal, günlük ve özel gün makyajları",tag:"GÜZELLİK"}
+];
+async function renderBerfinWorld(){
+ const view=$("#view");
+ if(worldPage){
+  const f=berfinWorldFeatures.find(x=>x.id===worldPage);
+  if(!f){worldPage="";return renderBerfinWorld();}
+  view.innerHTML=`<div class="bw-shell"><button class="bw-back" data-action="worldBack">← Berfin'in Dünyası</button><div class="bw-detail-hero"><span>${f.icon}</span><div class="bw-kicker">BERFİN'İN KİŞİSEL EVRENİ</div><h2>${f.title}</h2><p>${f.sub}</p></div><section class="bw-coming"><div class="bw-coming-star">✧</div><h3>Bu köşe hazırlanıyor</h3><p>Burayı gerçek ve güncel içeriklerle dolduracağız. Şimdilik mevcut BERFISTA kayıtlarına dokunmadan tasarımını hazırlıyoruz.</p><small>Bir sonraki aşamada bu bölümün canlı verileri ve günlük yenilenen içerikleri eklenecek.</small></section></div>`;
+  return;
+ }
+ view.innerHTML=`<div class="bw-shell"><div class="bw-sky"><div class="bw-topline"><button class="bw-back" data-action="worldBackHome">← BERFISTA'ya dön</button><span>✦ ÖZEL EVREN ✦</span></div><div class="bw-moon">☾</div><div class="bw-kicker">JUST FOR BERFİN</div><h1>Berfin'in<br><i>Dünyası</i></h1><p>Kendine ayırdığın küçük, büyülü bir köşe.</p><div class="bw-orbit orbit-one"></div><div class="bw-orbit orbit-two"></div><span class="bw-spark spark-one">✦</span><span class="bw-spark spark-two">✧</span><span class="bw-spark spark-three">·</span></div><div class="bw-welcome"><span>♡</span><div><b>Merhaba Berfin</b><small>Bugün kendin için güzel bir şey seç.</small></div></div><div class="bw-section-title"><div><small>KEŞFET</small><h2>Senin evrenin</h2></div><span>9 özel köşe</span></div><div class="bw-feature-grid">${berfinWorldFeatures.map(f=>`<button class="bw-feature" data-world-page="${f.id}"><span class="bw-feature-icon">${f.icon}</span><span class="bw-feature-tag">${f.tag}</span><b>${f.title}</b><small>${f.sub}</small><i>Keşfet ↗</i></button>`).join("")}</div><div class="bw-footer">Biraz gökyüzü, biraz güzellik, bolca sen. ♡</div></div>`;
+}
+
 async function renderJournal(){
  const arr=await get("notes")||[];
  const content=arr.length?arr.map((x,i)=>`<article class="journal-card">${x.photo?`<img class="journal-photo" src="${x.photo}" alt="Günlük fotoğrafı">`:``}<div class="journal-content"><div class="item-sub">📅 ${esc(dateTR(x.date)||dateTR(today()))}</div><div class="item-title">${esc(x.title||"Günlüğüm")}</div><p>${esc(x.body||"")}</p><div class="journal-actions"><button class="secondary" data-edit-note="${i}">Düzenle</button><button class="danger" data-delete="notes" data-index="${i}">Sil</button></div></div></article>`).join(""):`<div class="empty">📔🌷 Günlüğün henüz boş. İlk güzel anını kaydet!</div>`;
@@ -144,6 +167,9 @@ async function renderLibido(){
  $("#view").innerHTML=`<h2>Kendime özel 🌷</h2><p class="muted">Libido günlüğü: İsteğe bağlı kişisel kayıt. Yalnızca bu cihazda saklanır.</p><section class="panel"><label>Tarih</label><input id="libidoDate" type="date" value="${today()}"/><label>Seviye (1–5)</label><select id="libidoLevel"><option value="1">1 · Çok düşük</option><option value="2">2 · Düşük</option><option value="3" selected>3 · Orta</option><option value="4">4 · Yüksek</option><option value="5">5 · Çok yüksek</option></select><label>İsteğe bağlı not</label><textarea id="libidoNote" placeholder="Not eklemek istersen..."></textarea><button class="primary full" data-action="saveLibido">Kaydet ♡</button></section><div class="section-head"><h3>Geçmişim</h3></div><section class="panel">${items}</section>`;
 }
 async function action(a,el){
+ if(a==="openBerfinWorld"){worldPage="";setTab("world");return;}
+ if(a==="worldBackHome"){worldPage="";setTab("home");return;}
+ if(a==="worldBack"){worldPage="";await renderBerfinWorld();return;}
  if(a==="enablePush"){
   try { await enablePushNotifications(); }
   catch(e) { console.error("BERFISTA push setup:",e); toast(e.message||"Bildirim kurulumu başarısız oldu."); }
@@ -260,6 +286,7 @@ async function action(a,el){
  }
 }
 document.addEventListener("click",async e=>{
+ const worldCard=e.target.closest("[data-world-page]");if(worldCard){worldPage=worldCard.dataset.worldPage;await renderBerfinWorld();return;}
  const nav=e.target.closest("[data-tab]");if(nav){setTab(nav.dataset.tab);return}
  const month=e.target.closest("[data-month]");if(month){calendarCursor.setMonth(calendarCursor.getMonth()+Number(month.dataset.month));await renderCalendar();return}
  const act=e.target.closest("[data-action]");if(act){await action(act.dataset.action,act);return}

@@ -159,3 +159,145 @@ async function sendPush(subscription,payload,env) {
     body
   });
 }
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    try { await ensureSchema(env); } catch (error) { return new Response("BERFISTA veritabanı hazırlanamadı: " + (error?.message || "DB bağlantısını kontrol edin"), { status: 500 }); }
+    if (request.method === "GET" && url.pathname === "/__login") return loginPage();
+
+    if (request.method === "POST" && url.pathname === "/__login") {
+      const origin = request.headers.get("Origin");
+      if (origin && origin !== url.origin) return new Response("Forbidden", { status: 403 });
+      const form = await request.formData();
+      const username = String(form.get("username") || "").trim().toLowerCase();
+      const password = String(form.get("password") || "");
+      let user = null;
+      if (username === "mert") user = await ensureMert(env, password);
+      else user = await env.DB.prepare("SELECT id, username, password_hash, password_salt, pair_id FROM users WHERE username = ?").bind(username).first();
+      if (!user || !user.password_hash || await passwordHash(password, user.password_salt) !== user.password_hash) return loginPage("Kullanıcı adı veya parola hatalı.");
+      return new Response(null, { status: 303, headers: { "Location": "/", "Set-Cookie": await setSession(user, env), "Cache-Control": "no-store" } });
+    }
+
+    if (request.method === "GET" && url.pathname === "/__register") {
+      const code = url.searchParams.get("code") || "";
+      return html(`<p>Berfin için davetli hesap oluşturma.</p><form method="POST" action="/__register"><input name="code" value="${code.replace(/[^A-Za-z0-9-]/g, "")}" placeholder="Davet kodu" required><input name="username" value="berfin" placeholder="Kullanıcı adı" required><input name="password" type="password" minlength="10" autocomplete="new-password" placeholder="Kendi parolan (en az 10 karakter)" required><button type="submit">Hesabımı oluştur ♡</button></form>`);
+    }
+        if (request.method === "POST" && url.pathname === "/__register") {
+      const form = await request.formData();
+      const code = String(form.get("code") || "").trim().toUpperCase();
+      const username = String(form.get("username") || "berfin").trim().toLowerCase();
+      const password = String(form.get("password") || "");
+      if (!/^[a-z0-9_]{3,20}$/.test(username) || password.length < 10 || !code) return html(`<p class="err">Kullanıcı adı veya parola kurallara uymuyor. Parola en az 10 karakter olmalı.</p><a class="btn" href="/__register">Geri dön</a>`, 400);
+      const codeHash = b64u(await digest(code));
+      const invite = await env.DB.prepare("SELECT id, created_by, expires_at, used_at FROM invitations WHERE code_hash = ?").bind(codeHash).first();
+      if (!invite || invite.used_at || new Date(invite.expires_at).getTime() < Date.now()) return html(`<p class="err">Davet kodu geçersiz, kullanılmış veya süresi dolmuş.</p><a class="btn" href="/__register">Tekrar dene</a>`, 400);
+      const exists = await env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(username).first();
+      if (exists) return html(`<p class="err">Bu kullanıcı adı kullanılıyor.</p><a class="btn" href="/__register">Başka ad dene</a>`, 409);
+      const inviter = await env.DB.prepare("SELECT id, pair_id FROM users WHERE id = ?").bind(invite.created_by).first();
+      if (!inviter) return new Response("Davet sahibi bulunamadı", { status: 400 });
+      const pairId = inviter.pair_id || inviter.id;
+      const id = randomId(), salt = randomId(16), hash = await passwordHash(password, salt);
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO users (id, username, password_hash, password_salt, pair_id) VALUES (?, ?, ?, ?, ?)").bind(id, username, hash, salt, pairId),
+        env.DB.prepare("UPDATE users SET pair_id = ? WHERE id = ?").bind(pairId, inviter.id),
+        env.DB.prepare("UPDATE invitations SET used_at = CURRENT_TIMESTAMP WHERE id = ? AND used_at IS NULL").bind(invite.id)
+      ]);
+      const user = { id, username, pair_id: pairId };
+      return new Response(null, { status: 303, headers: { "Location": "/", "Set-Cookie": await setSession(user, env), "Cache-Control": "no-store" } });
+    }
+
+    if (request.method === "POST" && url.pathname === "/__logout") return new Response(null, { status: 303, headers: { "Location": "/__login", "Set-Cookie": cookie("", 0) } });
+
+    const user = await currentUser(request, env);
+    if (request.method === "GET" && url.pathname === "/__login") return loginPage();
+    if (!user) {
+      if (request.method === "GET" || request.method === "HEAD") return loginPage();
+      return jsonResponse({ error: "Oturum gerekli" }, 401);
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/push/public-key") {
+      if (!env.VAPID_PUBLIC_KEY) return jsonResponse({error:"Push anahtarı henüz ayarlanmadı."},503);
+      return jsonResponse({publicKey:env.VAPID_PUBLIC_KEY});
+    }
+    if (request.method === "POST" && url.pathname === "/api/push/subscribe") {
+      const body=await json(request); const sub=body.subscription;
+      if(!sub||typeof sub.endpoint!=="string"||!sub.endpoint.startsWith("https://")||!sub.keys?.p256dh||!sub.keys?.auth) return jsonResponse({error:"Geçersiz bildirim aboneliği."},400);
+      await env.DB.prepare("INSERT INTO push_subscriptions (id,user_id,endpoint,p256dh,auth) VALUES (?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth").bind(randomId(),user.id,sub.endpoint,sub.keys.p256dh,sub.keys.auth).run();
+      return jsonResponse({ok:true});
+    }
+    if (request.method === "POST" && url.pathname === "/api/push/test") {
+      const rows=await env.DB.prepare("SELECT endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?").bind(user.id).all();
+      let sent=0; for(const sub of (rows.results||[])){const r=await sendPush(sub,{title:"BERFISTA ♡",body:"Bildirimler hazır! 💗",url:"/"},env);if(r.ok)sent++;else if(r.status===404||r.status===410)await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint=?").bind(sub.endpoint).run();}
+      return jsonResponse({ok:true,sent});
+    }    if (request.method === "GET" && url.pathname === "/api/me") return jsonResponse({ id: user.id, username: user.username, pair_id: user.pair_id });
+
+    if (request.method === "POST" && url.pathname === "/api/invite") {
+      if (user.username !== "mert") return jsonResponse({ error: "Davet kodunu yalnızca Mert oluşturabilir." }, 403);
+      const code = randomId(6).replace(/[-_]/g, "X").toUpperCase().slice(0, 8);
+      const id = randomId(), codeHash = b64u(await digest(code));
+      const expires = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+      await env.DB.prepare("INSERT INTO invitations (id, code_hash, created_by, expires_at) VALUES (?, ?, ?, ?)").bind(id, codeHash, user.id, expires).run();
+      return jsonResponse({ code, registration_url: `${url.origin}/__register?code=${code}`, expires_at: expires });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/records") {
+      const type = url.searchParams.get("type");
+      const q = type
+        ? env.DB.prepare("SELECT id, record_type, data, created_at, updated_at FROM private_records WHERE user_id = ? AND record_type = ? ORDER BY created_at DESC").bind(user.id, type)
+        : env.DB.prepare("SELECT id, record_type, data, created_at, updated_at FROM private_records WHERE user_id = ? ORDER BY created_at DESC").bind(user.id);
+      const result = await q.all();
+      return jsonResponse(result.results || []);
+    }
+    if (request.method === "POST" && url.pathname === "/api/records") {
+      const body = await json(request);
+      const type = String(body.record_type || "");
+      if (!/^[a-z_]{2,40}$/.test(type) || body.data === undefined) return jsonResponse({ error: "Geçersiz kayıt" }, 400);
+      if ((type === "period" || type === "libido") && user.username !== "berfin") return jsonResponse({ error: "Bu alan yalnızca Berfin'e açıktır." }, 403);
+      const id = randomId();
+      await env.DB.prepare("INSERT INTO private_records (id, user_id, record_type, data) VALUES (?, ?, ?, ?)").bind(id, user.id, type, JSON.stringify(body.data)).run();
+      return jsonResponse({ id, ok: true }, 201);
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/counts") {
+      const result = await env.DB.prepare("SELECT button_key, count, updated_at FROM button_counts WHERE pair_id = ? ORDER BY button_key").bind(user.pair_id).all();
+      return jsonResponse(result.results || []);
+    }
+    if (request.method === "POST" && url.pathname === "/api/buttons") {
+      const body = await json(request);
+      const allowedButtons = ["firfir", "hasmetlim", "hug", "quick_love", "quick_slap", "mert_slap", "money", "bored"];
+      if (!allowedButtons.includes(body.button_key)) return jsonResponse({ error: "Geçersiz buton" }, 400);
+      await env.DB.prepare(`INSERT INTO button_counts (pair_id, button_key, count) VALUES (?, ?, 1) ON CONFLICT(pair_id, button_key) DO UPDATE SET count = count + 1, updated_at = CURRENT_TIMESTAMP`).bind(user.pair_id, body.button_key).run();
+      const row = await env.DB.prepare("SELECT button_key, count, updated_at FROM button_counts WHERE pair_id = ? AND button_key = ?").bind(user.pair_id, body.button_key).first();
+      const partner = await env.DB.prepare("SELECT id FROM users WHERE pair_id = ? AND id != ? LIMIT 1").bind(user.pair_id, user.id).first();
+      if (partner) {
+        const labels = { firfir: "Fırfırımı istiyorum 💗", hasmetlim: "Haşmetlimi istiyorum 🥰", hug: "Sana sarılmak istiyor 🫂", quick_love: "Sana sevgisini gönderdi ❤️", quick_slap: "Şakacı bir popo şaplağı istedi 🙈", mert_slap: "Sana şakacı bir şaplak gönderdi 😄", money: "Para lazım dedi 💸", bored: "Canı sıkıldı, birlikte vakit geçirmek istiyor 🥺" };
+        await env.DB.prepare("INSERT INTO notifications (id, sender_id, recipient_id, notification_type, message) VALUES (?, ?, ?, ?, ?)").bind(randomId(), user.id, partner.id, body.button_key, labels[body.button_key]).run();
+        const subs=await env.DB.prepare("SELECT endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?").bind(partner.id).all();
+        for(const sub of (subs.results||[])) { try { const r=await sendPush(sub,{title:"BERFISTA ♡",body:labels[body.button_key],url:"/"},env); if(r.status===404||r.status===410) await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint=?").bind(sub.endpoint).run(); } catch(e) { /* Push hatası sayaç işlemini geri almaz. */ } }
+      }
+      return jsonResponse(row, 201);
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/notifications") {
+      const result = await env.DB.prepare("SELECT id, sender_id, notification_type, message, created_at, read_at FROM notifications WHERE recipient_id = ? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
+      return jsonResponse(result.results || []);
+    }
+    if (request.method === "POST" && url.pathname === "/api/notifications") {
+      const body = await json(request);
+      const allowed = ["love", "hug", "miss", "slap", "firfir", "hasmetlim", "quick_love", "quick_slap", "mert_slap", "money", "bored"];
+      if (!allowed.includes(body.notification_type) || typeof body.message !== "string" || body.message.length > 240) return jsonResponse({ error: "Geçersiz bildirim" }, 400);
+      const partner = await env.DB.prepare("SELECT id FROM users WHERE pair_id = ? AND id != ? LIMIT 1").bind(user.pair_id, user.id).first();
+      if (!partner) return jsonResponse({ error: "Henüz eşleşmiş bir hesap yok." }, 409);
+      const id = randomId();
+      await env.DB.prepare("INSERT INTO notifications (id, sender_id, recipient_id, notification_type, message) VALUES (?, ?, ?, ?, ?)").bind(id, user.id, partner.id, body.notification_type, body.message).run();
+      return jsonResponse({ id, ok: true }, 201);
+    }
+
+    const response = await env.ASSETS.fetch(request);
+    const headers = new Headers(response.headers);
+    headers.set("Cache-Control", "private, no-store");
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set("Referrer-Policy", "same-origin");
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
+};

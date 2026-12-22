@@ -88,46 +88,22 @@ function toB64u(bytes) { let s=""; for(const b of new Uint8Array(bytes)) s+=Stri
 async function hmacBytes(keyBytes, data) { const k=await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["sign"]); return new Uint8Array(await crypto.subtle.sign("HMAC",k,data)); }
 async function hkdfExpand(prk, info, length) { let out=new Uint8Array(0), t=new Uint8Array(0), i=1; while(out.length<length){ const input=new Uint8Array(t.length+info.length+1); input.set(t);input.set(info,t.length);input[input.length-1]=i++;t=await hmacBytes(prk,input);const n=new Uint8Array(out.length+t.length);n.set(out);n.set(t,out.length);out=n;}return out.slice(0,length); }
 async function hkdfExtract(salt, ikm) { return hmacBytes(salt,ikm); }
-function concat(...parts) {
-  const n=parts.reduce((a,b)=>a+b.length,0),o=new Uint8Array(n);
-  let p=0;
-  for(const b of parts){o.set(b,p);p+=b.length;}
-  return o;
-}
-function u32(n) {
-  return new Uint8Array([(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255]);
-}
+function concat(...parts){const n=parts.reduce((a,b)=>a+b.length,0),o=new Uint8Array(n);let p=0;for(const b of parts){o.set(b,p);p+=b.length;}return o;}
+function u32(n){return new Uint8Array([(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255]);}
 async function vapidToken(endpoint, env) {
-  const cfg=JSON.parse(env.VAPID_PRIVATE_KEY);
-  const aud=new URL(endpoint).origin;
-  const enc64=v=>toB64u(enc.encode(v));
+  const cfg=JSON.parse(env.VAPID_PRIVATE_KEY); const aud=new URL(endpoint).origin; const enc64=v=>toB64u(enc.encode(v));
   const header=enc64(JSON.stringify({typ:"JWT",alg:"ES256"}));
-  const claims=enc64(JSON.stringify({
-    aud,
-    exp:Math.floor(Date.now()/1000)+12*60*60,
-    sub:env.VAPID_SUBJECT||"mailto:admin@berfista.app"
-  }));
+  const claims=enc64(JSON.stringify({aud,exp:Math.floor(Date.now()/1000)+12*60*60,sub:env.VAPID_SUBJECT||"mailto:admin@berfista.app"}));
   const input=header+"."+claims;
-  const key=await crypto.subtle.importKey("jwk",{
-    kty:"EC",crv:"P-256",x:cfg.x,y:cfg.y,d:cfg.d,
-    ext:true,key_ops:["sign"]
-  },{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
-  const sig=await crypto.subtle.sign(
-    {name:"ECDSA",hash:"SHA-256"},key,enc.encode(input)
-  );
+  const key=await crypto.subtle.importKey("jwk",{kty:"EC",crv:"P-256",x:cfg.x,y:cfg.y,d:cfg.d,ext:true,key_ops:["sign"]},{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+  const sig=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,enc.encode(input));
   return input+"."+toB64u(sig);
 }
-async function encryptPush(payload,p256dh,authSecret) {
-  const uaPub=fromB64u(p256dh),auth=fromB64u(authSecret);
-  const uaKey=await crypto.subtle.importKey(
-    "raw",uaPub,{name:"ECDH",namedCurve:"P-256"},false,[]
-  );
-  const asPair=await crypto.subtle.generateKey(
-    {name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]
-  );
-  const shared=new Uint8Array(await crypto.subtle.deriveBits(
-    {name:"ECDH",public:uaKey},asPair.privateKey,256
-  ));
+async function encryptPush(payload, p256dh, authSecret) {
+  const uaPub=fromB64u(p256dh), auth=fromB64u(authSecret);
+  const uaKey=await crypto.subtle.importKey("raw",uaPub,{name:"ECDH",namedCurve:"P-256"},false,[]);
+  const asPair=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+  const shared=new Uint8Array(await crypto.subtle.deriveBits({name:"ECDH",public:uaKey},asPair.privateKey,256));
   const asPub=new Uint8Array(await crypto.subtle.exportKey("raw",asPair.publicKey));
   const prkKey=await hkdfExtract(auth,shared);
   const info=concat(enc.encode("WebPush: info\0"),uaPub,asPub);
@@ -138,27 +114,16 @@ async function encryptPush(payload,p256dh,authSecret) {
   const nonce=await hkdfExpand(prk,enc.encode("Content-Encoding: nonce\0"),12);
   const key=await crypto.subtle.importKey("raw",cek,{name:"AES-GCM"},false,["encrypt"]);
   const plain=concat(enc.encode(JSON.stringify(payload)),new Uint8Array([2]));
-  const cipher=new Uint8Array(await crypto.subtle.encrypt(
-    {name:"AES-GCM",iv:nonce},key,plain
-  ));
+  const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce},key,plain));
   return concat(salt,u32(4096),new Uint8Array([asPub.length]),asPub,cipher);
 }
-async function sendPush(subscription,payload,env) {
-  if(!env.VAPID_PRIVATE_KEY||!env.VAPID_PUBLIC_KEY)
-    throw new Error("VAPID anahtarları eksik");
+async function sendPush(subscription, payload, env) {
+  if(!env.VAPID_PRIVATE_KEY||!env.VAPID_PUBLIC_KEY) throw new Error("VAPID anahtarları eksik");
   const body=await encryptPush(payload,subscription.p256dh,subscription.auth);
   const token=await vapidToken(subscription.endpoint,env);
-  return fetch(subscription.endpoint,{
-    method:"POST",
-    headers:{
-      "Authorization":`vapid t=${token}, k=${env.VAPID_PUBLIC_KEY}`,
-      "Content-Encoding":"aes128gcm",
-      "Content-Type":"application/octet-stream",
-      "TTL":"60"
-    },
-    body
-  });
+  return fetch(subscription.endpoint,{method:"POST",headers:{"Authorization":`vapid t=${token}, k=${env.VAPID_PUBLIC_KEY}`,"Content-Encoding":"aes128gcm","Content-Type":"application/octet-stream","TTL":"60"},body});
 }
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -182,7 +147,8 @@ export default {
       const code = url.searchParams.get("code") || "";
       return html(`<p>Berfin için davetli hesap oluşturma.</p><form method="POST" action="/__register"><input name="code" value="${code.replace(/[^A-Za-z0-9-]/g, "")}" placeholder="Davet kodu" required><input name="username" value="berfin" placeholder="Kullanıcı adı" required><input name="password" type="password" minlength="10" autocomplete="new-password" placeholder="Kendi parolan (en az 10 karakter)" required><button type="submit">Hesabımı oluştur ♡</button></form>`);
     }
-        if (request.method === "POST" && url.pathname === "/__register") {
+
+    if (request.method === "POST" && url.pathname === "/__register") {
       const form = await request.formData();
       const code = String(form.get("code") || "").trim().toUpperCase();
       const username = String(form.get("username") || "berfin").trim().toLowerCase();
@@ -222,14 +188,29 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/push/subscribe") {
       const body=await json(request); const sub=body.subscription;
       if(!sub||typeof sub.endpoint!=="string"||!sub.endpoint.startsWith("https://")||!sub.keys?.p256dh||!sub.keys?.auth) return jsonResponse({error:"Geçersiz bildirim aboneliği."},400);
-      await env.DB.prepare("INSERT INTO push_subscriptions (id,user_id,endpoint,subscription_data,p256dh,auth) VALUES (?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,subscription_data=excluded.subscription_data,p256dh=excluded.p256dh,auth=excluded.auth").bind(randomId(),user.id,sub.endpoint,JSON.stringify(sub),sub.keys.p256dh,sub.keys.auth).run();
+      await env.DB.prepare("INSERT INTO push_subscriptions (id,user_id,endpoint,p256dh,auth) VALUES (?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth").bind(randomId(),user.id,sub.endpoint,sub.keys.p256dh,sub.keys.auth).run();
       return jsonResponse({ok:true});
     }
     if (request.method === "POST" && url.pathname === "/api/push/test") {
       const rows=await env.DB.prepare("SELECT endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?").bind(user.id).all();
       let sent=0; for(const sub of (rows.results||[])){const r=await sendPush(sub,{title:"BERFISTA ♡",body:"Bildirimler hazır! 💗",url:"/"},env);if(r.ok)sent++;else if(r.status===404||r.status===410)await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint=?").bind(sub.endpoint).run();}
       return jsonResponse({ok:true,sent});
-    }    if (request.method === "GET" && url.pathname === "/api/me") return jsonResponse({ id: user.id, username: user.username, pair_id: user.pair_id });
+    }
+    if (request.method === "GET" && url.pathname === "/api/me") return jsonResponse({ id: user.id, username: user.username, pair_id: user.pair_id });
+    if (request.method === "GET" && url.pathname === "/api/world/news") {
+      try {
+        const feed = await fetch("https://www.aa.com.tr/tr/rss/default?cat=guncel", { headers: { "User-Agent": "BERFISTA/1.0" }, cf: { cacheTtl: 300, cacheEverything: true } });
+        if (!feed.ok) throw new Error("Haber kaynağı yanıt vermedi");
+        const xml = await feed.text();
+        const decode = value => String(value || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").trim();
+        const items = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].slice(0,12).map(match => {
+          const part = match[1];
+          const getTag = name => { const m = part.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)<\\/${name}>`, "i")); return m ? decode(m[1]) : ""; };
+          return { title: getTag("title"), link: getTag("link"), date: getTag("pubDate"), description: getTag("description") };
+        }).filter(x => x.title && /^https:\/\//i.test(x.link));
+        return jsonResponse({ items, source: "Anadolu Ajansı", updated_at: new Date().toISOString() });
+      } catch (error) { return jsonResponse({ error: "Haber akışı şu anda alınamıyor." }, 502); }
+    }
 
     if (request.method === "POST" && url.pathname === "/api/invite") {
       if (user.username !== "mert") return jsonResponse({ error: "Davet kodunu yalnızca Mert oluşturabilir." }, 403);

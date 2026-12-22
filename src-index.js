@@ -214,25 +214,53 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/api/world/trends") {
       const kind = url.searchParams.get("kind") === "makeup" ? "makeup" : "style";
-      const query = kind === "makeup"
-        ? 'makyaj trendleri OR güzellik trendleri OR ruj renkleri'
-        : 'moda trendleri OR kombin önerileri OR renk trendleri';
-      const feedUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(query + " after:" + new Date(Date.now()-120*86400000).toISOString().slice(0,10))}&hl=tr&gl=TR&ceid=TR:tr`;
-      try {
-        const feed = await fetch(feedUrl, { headers: { "User-Agent": "Mozilla/5.0 BERFISTA/1.0", "Accept": "application/rss+xml, application/xml, text/xml" }, cf: { cacheTtl: 1800, cacheEverything: true } });
-        if (!feed.ok) throw new Error("Trend kaynağı yanıt vermedi");
-        const xml = await feed.text();
-        const decode = value => String(value || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").trim();
-        const items = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].slice(0,15).map(match => {
-          const part = match[1];
-          const getTag = name => { const m = part.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)<\\/${name}>`, "i")); return m ? decode(m[1]) : ""; };
-          const description = getTag("description");
+      const queries = kind === "makeup"
+        ? ["makyaj trendleri", "güzellik trendleri ruj renkleri", "2026 makyaj trendleri"]
+        : ["moda trendleri kombin", "2026 sokak stili renk trendleri", "kadın giyim kombin trendleri"];
+      const decode = value => String(value || "")
+        .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+        .replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'")
+        .replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n)))
+        .replace(/&#x([\da-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).trim();
+      const parseFeed = (xml, fallbackSource) => {
+        const blocks = [...xml.matchAll(/<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi)].map(m=>m[1]);
+        return blocks.map(part => {
+          const getTag = name => { const m=part.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${name}>`,"i")); return m?decode(m[1]):""; };
+          const linkTag = part.match(/<link\b([^>]*)>([\s\S]*?)<\/link>/i) || part.match(/<link\b([^>]*)\/?\s*>/i);
+          let link = linkTag ? (linkTag[1].match(/href=["']([^"']+)/i)?.[1] || decode(linkTag[2])) : getTag("guid");
+          const description = getTag("description") || getTag("summary") || getTag("content:encoded");
+          const imageTag = part.match(/<(?:media:content|media:thumbnail|enclosure)\b[^>]*url=["']([^"']+)["'][^>]*>/i);
           const img = description.match(/<img[^>]+src=["']([^"']+)["']/i);
-          const source = getTag("source").replace(/<[^>]*>/g, "");
-          return { title: getTag("title"), link: getTag("link"), date: getTag("pubDate"), source, image: img && /^https:\/\//i.test(img[1]) ? img[1] : "" };
-        }).filter(x => x.title && /^https:\/\//i.test(x.link));
-        return jsonResponse({ items, source: "Google News · moda ve güzellik yayınları", updated_at: new Date().toISOString() });
-      } catch (error) { return jsonResponse({ error: "Güncel trend akışı şu anda alınamıyor." }, 502); }
+          const sourceTag = getTag("source") || getTag("dc:creator") || fallbackSource;
+          return { title:getTag("title"), link:decode(link), date:getTag("pubDate") || getTag("published") || getTag("updated"), source:decode(sourceTag.replace(/<[^>]*>/g,"")), image:(imageTag?.[1] || img?.[1] || "") };
+        }).filter(x=>x.title && /^https:\/\//i.test(x.link));
+      };
+      const headers = { "User-Agent":"Mozilla/5.0 (compatible; BERFISTA/1.0)", "Accept":"application/rss+xml, application/atom+xml, application/xml, text/xml, */*" };
+      const collected = [];
+      let usedSource = "Moda ve güzellik yayınları";
+      for (const query of queries) {
+        const urls = [
+          `https://news.google.com/rss/search?q=${encodeURIComponent(query + " when:30d")}&hl=tr&gl=TR&ceid=TR:tr`,
+          `https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss&setlang=tr-tr`
+        ];
+        for (const feedUrl of urls) {
+          try {
+            const feed = await fetch(feedUrl,{headers,cf:{cacheTtl:300}});
+            if (!feed.ok) continue;
+            const xml = await feed.text();
+            const found = parseFeed(xml, feedUrl.includes("bing.com") ? "Bing Haberler" : "Google Haberler");
+            if (found.length) {
+              collected.push(...found);
+              usedSource = feedUrl.includes("bing.com") ? "Bing Haberler ve Google Haberler" : "Google Haberler";
+            }
+          } catch (_) { /* sıradaki güncel kaynak denenir */ }
+          if (collected.length >= 12) break;
+        }
+        if (collected.length >= 12) break;
+      }
+      const seen = new Set();
+      const items = collected.filter(x=>{const key=x.link;if(seen.has(key))return false;seen.add(key);return true;}).slice(0,12);
+      return jsonResponse({ items, source:usedSource, updated_at:new Date().toISOString(), kind });
     }
 
     if (request.method === "POST" && url.pathname === "/api/invite") {
